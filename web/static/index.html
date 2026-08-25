@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PR.I.S.E. 行为预测与辅助决策系统</title>
+<style>
+  :root {
+    --bg: #0f1420; --card: #1a2236; --border: #2a3550;
+    --text: #e6e9f2; --muted: #8b94a8; --accent: #6c8cff;
+    --green: #4ade80; --amber: #fbbf24; --red: #f87171;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+    padding: 24px; max-width: 920px; margin: 0 auto;
+  }
+  h1 { font-size: 22px; letter-spacing: 1px; }
+  h1 span { color: var(--accent); }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; margin-top: 16px;
+  }
+  label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  input, textarea {
+    width: 100%; background: #0d1320; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; color: var(--text);
+    font-size: 14px; font-family: inherit;
+  }
+  input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 44px; }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 20px; font-size: 14px; cursor: pointer; font-family: inherit;
+    transition: opacity .2s;
+  }
+  button:hover { opacity: .88; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row > * { flex: 1; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #243049; color: var(--muted); }
+  .layer-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .layer-title::before { content: ""; width: 4px; height: 16px; background: var(--accent); border-radius: 2px; display: inline-block; }
+  .var-item { padding: 10px 0; border-bottom: 1px dashed var(--border); }
+  .var-item:last-child { border-bottom: none; }
+  .var-name { font-weight: 600; }
+  .var-meta { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .var-desc { color: var(--muted); font-size: 13px; margin: 4px 0; }
+  .var-q { font-size: 13px; color: var(--accent); }
+  .answer-block { margin-top: 14px; }
+  .answer-block .var-q { font-size: 13px; color: var(--accent); margin-bottom: 8px; }
+  .scale-row { display: flex; align-items: center; gap: 10px; }
+  .scale-row input[type=range] { flex: 1; }
+  .scale-label { font-size: 12px; color: var(--muted); min-width: 56px; text-align: center; }
+  .scale-val { font-size: 18px; font-weight: 700; color: var(--accent); min-width: 24px; text-align: center; }
+  .choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .radio-opt { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #0d1320; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .radio-opt input { margin: 0; }
+  .unit { color: var(--muted); font-size: 13px; flex: 0 0 auto; align-self: center; }
+  input[type=range] { accent-color: var(--accent); height: 6px; }
+  input[type=number] { width: 140px; }
+  .env-auto { opacity: .85; }
+  .env-hint { padding: 8px 12px; background: #0d1320; border: 1px dashed var(--border); border-radius: 8px; color: var(--amber); font-size: 13px; }
+  .pf-section { margin-top: 14px; margin-bottom: 6px; font-size: 13px; color: var(--text); }
+  .pf-scale { margin-bottom: 10px; }
+  .pf-scale > label { color: var(--text); }
+  .pf-jung { display: inline-block; width: 49%; vertical-align: top; }
+  .pf-q { font-size: 16px; margin: 10px 0; padding: 12px; background: #0d1320; border-radius: 8px; }
+  .pf-likert { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pf-likert .radio-opt { flex: 1; justify-content: center; min-width: 48px; }
+  .pf-tabs { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+  .pf-tab.active { border-color: var(--accent); color: var(--accent); }
+  .pf-test { padding: 10px 0; }
+  .signal { padding: 8px 0; border-bottom: 1px dashed var(--border); }
+  .signal:last-child { border-bottom: none; }
+  .sig-type { font-size: 12px; color: var(--amber); }
+  .sig-evidence { color: var(--muted); font-size: 13px; font-style: italic; margin-top: 2px; }
+  .snap { display: flex; gap: 16px; padding: 8px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+  .snap:last-child { border-bottom: none; }
+  .snap b { min-width: 90px; }
+  .gap-不足 { color: var(--red); } .gap-接近 { color: var(--amber); }
+  .gap-达标 { color: var(--green); } .gap-未知 { color: var(--muted); }
+  .attr { padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  .attr:last-child { border-bottom: none; }
+  .lev { padding: 6px 10px; background: #0d1320; border-radius: 6px; margin: 6px 0; font-size: 13px; }
+  .scenario { padding: 10px; background: #0d1320; border-radius: 8px; margin: 8px 0; }
+  .prob { font-size: 20px; font-weight: 700; }
+  .delta { font-size: 13px; }
+  .delta.up { color: var(--green); }
+  .action { padding: 12px; background: #0d1320; border-left: 3px solid var(--accent); border-radius: 6px; margin: 10px 0; }
+  .action h4 { font-size: 14px; }
+  .action ol { margin: 6px 0 0 18px; font-size: 13px; color: var(--muted); }
+  .disclaimer { margin-top: 14px; padding: 10px; background: #0d1320; border-radius: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+  .status { color: var(--muted); font-size: 13px; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fade-in { animation: fade .4s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; } }
+  .hidden { display: none; }
+  .pct-bar { height: 8px; background: var(--border); border-radius: 4px; margin: 6px 0; overflow: hidden; }
+  .pct-fill { height: 100%; background: var(--accent); transition: width .6s ease; }
+</style>
+</head>
+<body>
+
+<h1>PR<span>.</span>I<span>.</span>S<span>.</span>E<span>.</span></h1>
+<div class="subtitle">行为预测与辅助决策系统 · Prediction & Reasoning for Insight, Support & Evaluation</div>
+
+<!-- 用户档案（模块化，profile.js 渲染到此） -->
+<div id="profile-mount"></div>
+
+<!-- 步骤1：输入目标 -->
+<div class="card" id="step-goal">
+  <label>你想预测什么目标？</label>
+  <textarea id="goal-input" placeholder="例如：我什么时候能得到一份好的工作"></textarea>
+  <div class="row" style="margin-top:12px">
+    <span></span>
+    <button style="flex:0 0 auto" id="btn-start" onclick="startFramework()">开始拆解</button>
+  </div>
+</div>
+
+<!-- 步骤2：变量框架 + 填答案 -->
+<div class="card hidden" id="step-answers">
+  <div class="layer-title">L0 意图解析 —— 变量框架</div>
+  <div id="framework-display"></div>
+  <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+  <label>请逐个回答以下问题（通道A 显性信息）</label>
+  <div id="answers-form"></div>
+  <div class="row" style="margin-top:14px">
+    <button class="ghost" style="flex:0 0 auto" onclick="resetAll()">重新开始</button>
+    <button id="btn-analyze" onclick="startAnalyze()">开始预测与分析</button>
+  </div>
+</div>
+
+<!-- 步骤3：结果区（逐层流式渲染） -->
+<div id="results"></div>
+
+<div class="status hidden" id="global-status"><span class="spinner"></span> <span id="status-text">分析中…</span></div>
+
+<script src="profile.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = location.origin;
+
+// ===== 步骤1：提交目标，拿 L0 框架 =====
+async function startFramework() {
+  const goal = $('goal-input').value.trim();
+  if (!goal) { alert('请输入目标'); return; }
+  $('btn-start').disabled = true;
+  $('btn-start').textContent = '拆解中…';
+  try {
+    const profile = window.PRISE && window.PRISE.profile ? window.PRISE.profile.get() : null;
+    const res = await fetch(api + '/api/framework', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({goal, profile: profile ? profile.summary : ''})
+    });
+    const fw = await res.json();
+    renderFramework(fw);
+    $('step-answers').classList.remove('hidden');
+    $('step-answers').classList.add('fade-in');
+    $('step-answers').scrollIntoView({behavior:'smooth'});
+    window._fw = fw;  // 暂存框架
+  } catch (e) {
+    alert('请求失败：' + e.message);
+  } finally {
+    $('btn-start').disabled = false;
+    $('btn-start').textContent = '开始拆解';
+  }
+}
+
+// ===== 渲染 L0 框架 + 生成答案输入框 =====
+function renderFramework(fw) {
+  let html = `<p><b>目标事件：</b>${esc(fw.goal.raw_input)}</p>`;
+  const ptLabel = ({when:'何时发生', probability:'达成概率', how:'如何达成', whether:'是否发生'})[fw.goal.problem_type] || '达成概率';
+  html += `<p class="var-meta">问题类型：${ptLabel}（系统对这个问题的理解，若与你的原意不符请重新表述目标）</p>`;
+  if (fw.result_definition) html += `<p class="var-desc"><b>结果定义：</b>${esc(fw.result_definition)}</p>`;
+  const showVars = (title, vars) => {
+    if (!vars || !vars.length) return '';
+    let h = `<p style="margin-top:10px"><span class="badge">${title}</span></p>`;
+    vars.forEach(v => {
+      h += `<div class="var-item"><span class="var-name">${esc(v.name)}</span><span class="var-meta">${v.var_type} · 权重${v.weight} · ${v.collection_method} · ${formLabel(v.collection_form)}</span>`;
+      h += `<div class="var-desc">${esc(v.description)}</div>`;
+      h += `<div class="var-q">问：${esc(v.question)}</div></div>`;
+    });
+    return h;
+  };
+  html += showVars('个人变量 personal', fw.personal_variables);
+  html += showVars('系统变量 system', fw.system_variables);
+  $('framework-display').innerHTML = html;
+
+  // 生成答案输入框（按 collection_form 渲染不同控件）
+  let formHtml = '';
+  const allVars = (fw.personal_variables||[]).concat(fw.system_variables||[]);
+  allVars.forEach((v, i) => { formHtml += renderControl(v, i); });
+  $('answers-form').innerHTML = formHtml;
+}
+
+function formLabel(f) {
+  return ({scale:'量表', numeric:'数字', choice:'单选', text:'文本'})[f] || '文本';
+}
+
+function renderControl(v, i) {
+  // environment 变量：双值——用户感知（可选）+ 系统估计，对比差异
+  if (v.collection_method === 'environment') {
+    return `<div class="answer-block env-dual">
+      <label>${esc(v.name)} <span class="var-meta">[${v.var_type} · 环境双值]</span></label>
+      <div class="var-q">${esc(v.question)}</div>
+      <textarea id="ans-${i}" placeholder="你对这一环境的感知（可选，留空则仅用系统估计）"></textarea>
+      <div class="env-hint">⚙ 你填的是「主观感知」，系统会另做「客观估计」并对比差异（差异=环境认知偏差）</div>
+    </div>`;
+  }
+  const form = v.collection_form || 'text';
+  const meta = `${v.var_type} · ${formLabel(form)}`;
+  const q = `<div class="var-q">${esc(v.question)}</div>`;
+  if (form === 'scale') {
+    const lo = v.scale_min ?? 1, hi = v.scale_max ?? 10, mid = Math.round((lo+hi)/2);
+    return `<div class="answer-block">
+      <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
+      ${q}
+      <div class="scale-row">
+        <span class="scale-label">${esc(v.scale_low_label||lo)}</span>
+        <input type="range" id="ans-${i}" min="${lo}" max="${hi}" value="${mid}" oninput="$('scaleval-${i}').textContent=this.value">
+        <span class="scale-val" id="scaleval-${i}">${mid}</span>
+        <span class="scale-label">${esc(v.scale_high_label||hi)}</span>
+      </div></div>`;
+  }
+  if (form === 'numeric') {
+    return `<div class="answer-block">
+      <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
+      ${q}
+      <div class="row"><input type="number" id="ans-${i}" step="any" placeholder="输入数值"><span class="unit">${esc(v.unit||'')}</span></div>
+    </div>`;
+  }
+  if (form === 'choice' && v.options && v.options.length) {
+    const radios = v.options.map((o, j) =>
+      `<label class="radio-opt"><input type="radio" name="ans-${i}" value="${esc(o)}" ${j===0?'checked':''}> ${esc(o)}</label>`
+    ).join('');
+    return `<div class="answer-block">
+      <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
+      ${q}
+      <div class="choice-row">${radios}</div>
+    </div>`;
+  }
+  return `<div class="answer-block">
+    <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
+    ${q}
+    <textarea id="ans-${i}" placeholder="自由回答"></textarea>
+  </div>`;
+}
+
+function getAnswer(v, i) {
+  // environment 变量固定渲染为 textarea（用户感知），不按 collection_form 取
+  if (v.collection_method === 'environment') {
+    const el = $('ans-'+i);
+    return el ? el.value.trim() : '';
+  }
+  const form = v.collection_form || 'text';
+  if (form === 'choice') {
+    const c = document.querySelector(`input[name="ans-${i}"]:checked`);
+    return c ? c.value : '';
+  }
+  const el = $('ans-'+i);
+  return el ? el.value.trim() : '';
+}
+
+// ===== 步骤2：提交答案，SSE 流式接收 L1→L5 =====
+async function startAnalyze() {
+  const fw = window._fw;
+  const allVars = (fw.personal_variables||[]).concat(fw.system_variables||[]);
+  const answers = [];
+  allVars.forEach((v, i) => {
+    answers.push({ variable_name: v.name, question: v.question, answer: getAnswer(v, i) });
+  });
+  // environment 变量可空（系统会估计并对比），只校验非 environment 必填
+  const missing = answers.filter(a => {
+    const v = allVars.find(x => x.name === a.variable_name);
+    return v && v.collection_method !== 'environment' && !a.answer;
+  });
+  if (missing.length) { alert('请回答所有问题（环境变量可留空）'); return; }
+  $('btn-analyze').disabled = true;
+  $('btn-analyze').textContent = '分析中…';
+  $('global-status').classList.remove('hidden');
+  $('results').innerHTML = '';
+  setStatus('信息采集中（L1）…');
+
+  try {
+    const profile = window.PRISE && window.PRISE.profile ? window.PRISE.profile.get() : null;
+    const res = await fetch(api + '/api/analyze', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({goal: fw.goal.raw_input, framework: fw, answers, profile: profile ? profile.summary : ''})
+    });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, idx); buf = buf.slice(idx+2);
+        handleSSE(block);
+      }
+    }
+  } catch (e) {
+    appendError('流式接收失败：' + e.message);
+  } finally {
+    $('btn-analyze').disabled = false;
+    $('btn-analyze').textContent = '开始预测与分析';
+    $('global-status').classList.add('hidden');
+  }
+}
+
+// ===== 解析 SSE 块并分发渲染 =====
+function handleSSE(block) {
+  let event = 'layer', dataStr = '';
+  block.split('\n').forEach(line => {
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+  });
+  if (!dataStr) return;
+  let data; try { data = JSON.parse(dataStr); } catch { return; }
+  if (event === 'done') { setStatus('完成'); return; }
+  const layer = data.layer;
+  if (layer === 'L1') { setStatus('现状描述中（L2）…'); renderL1(data); }
+  else if (layer === 'L2') { setStatus('因果归因中（L3）…'); renderL2(data); }
+  else if (layer === 'L3') { setStatus('趋势预测中（L4）…'); renderL3(data); }
+  else if (layer === 'L4') { setStatus('生成建议中（L5）…'); renderL4(data); }
+  else if (layer === 'L5') { renderL5(data); }
+}
+
+function card(title, inner) {
+  const el = document.createElement('div');
+  el.className = 'card fade-in';
+  el.innerHTML = `<div class="layer-title">${esc(title)}</div>${inner}`;
+  $('results').appendChild(el);
+  el.scrollIntoView({behavior:'smooth'});
+  return el;
+}
+
+// ===== 各层渲染 =====
+function renderL1(data) {
+  const m = data.matrix;
+  let html = '';
+  if (m.implicit_signals && m.implicit_signals.length) {
+    m.implicit_signals.forEach(s => {
+      html += `<div class="signal"><span class="sig-type">[${s.signal_type}]</span> ${esc(s.description)}`;
+      if (s.evidence) html += `<div class="sig-evidence">「${esc(s.evidence)}」</div>`;
+      if (s.related_variable) html += `<span class="var-meta">关联：${esc(s.related_variable)}</span>`;
+      html += `</div>`;
+    });
+  } else { html = '<p class="var-desc">未捕捉到明显隐性信号</p>'; }
+  card(data.title, html);
+}
+
+function renderL2(data) {
+  const d = data.description;
+  let html = `<p style="margin-bottom:10px">${esc(d.overall_status)}</p>`;
+  d.snapshots.forEach(s => {
+    html += `<div class="snap"><div style="flex:1">
+      <b>${esc(s.variable_name)}</b> <span class="gap-${s.gap_status}">[${s.gap_status}]</span>
+      <div class="var-desc">当前：${esc(s.current_value)}</div>
+      <div class="var-desc">目标：${esc(s.target_threshold)}</div>
+      <div class="var-desc">差距：${esc(s.gap)} · ${esc(s.trend)}</div>
+    </div></div>`;
+  });
+  card(data.title, html);
+}
+
+function renderL3(data) {
+  const e = data.explanation;
+  let html = `<p><b>个人因素</b> <span class="prob" style="font-size:16px;color:var(--accent)">${pct(e.personal_weight)}</span>　<b>系统因素</b> <span style="font-size:16px;color:var(--amber)">${pct(e.system_weight)}</span></p>`;
+  if (e.attribution_weights && e.attribution_weights.length) {
+    html += '<p style="margin-top:10px"><span class="badge">归因明细</span></p>';
+    e.attribution_weights.forEach(a => {
+      html += `<div class="attr"><b>[${a.factor_type}] ${esc(a.factor)}</b>（权重 ${a.weight}）
+        <div class="var-desc">一致性：${esc(a.consistency)}｜区别性：${esc(a.distinctiveness)}｜共识性：${esc(a.consensus)}</div>
+        <div class="var-desc">${esc(a.reasoning)}</div></div>`;
+    });
+  }
+  if (e.leverage_variables && e.leverage_variables.length) {
+    html += '<p style="margin-top:10px"><span class="badge">关键杠杆变量</span></p>';
+    e.leverage_variables.forEach(lv => {
+      html += `<div class="lev"><b>${esc(lv.variable_name)}</b> 影响${esc(lv.impact)} · 可变${esc(lv.mutability)}<div class="var-desc">${esc(lv.reasoning)}</div></div>`;
+    });
+  }
+  if (e.interaction_effects) html += `<p class="var-desc" style="margin-top:8px"><b>交互作用：</b>${esc(e.interaction_effects)}</p>`;
+  if (e.reasoning) html += `<p class="var-desc" style="margin-top:6px">${esc(e.reasoning)}</p>`;
+  card(data.title, html);
+}
+
+function renderL4(data) {
+  const p = data.prediction;
+  let html = '';
+  const b = p.baseline;
+  html += `<p><span class="badge">基线预测（保持现状）</span></p>`;
+  html += `<div class="scenario">`;
+  if (b.time_range) {
+    html += `<div class="prob" style="color:var(--green)">预计时间区间：${esc(b.time_range)}</div>`;
+    html += `<div class="var-meta">辅助概率 ${pct(b.probability)}（${esc(b.probability_label)}）</div>`;
+  } else {
+    html += `<div class="prob">${pct(b.probability)}<span class="var-meta" style="font-size:14px">　${esc(b.probability_label)}</span></div>`;
+  }
+  html += `<div class="var-desc">${esc(b.reasoning)}</div></div>`;
+  if (p.interventions && p.interventions.length) {
+    html += '<p style="margin-top:10px"><span class="badge">干预场景</span></p>';
+    p.interventions.forEach(s => {
+      const delta = (s.probability - b.probability) * 100;
+      html += `<div class="scenario"><b>${esc(s.name)}</b>（改变：${esc(s.intervention_variable)}）`;
+      if (s.time_range) {
+        html += `<div class="prob" style="color:var(--green)">${esc(s.time_range)}</div>`;
+        html += `<div class="var-meta">辅助概率 ${pct(s.probability)} · Δ${delta>=0?'+':''}${delta.toFixed(0)}%</div>`;
+      } else {
+        html += `<div class="prob">${pct(s.probability)} <span class="delta up">Δ${delta>=0?'+':''}${delta.toFixed(0)}%</span></div>`;
+      }
+      html += `<div class="var-desc">${esc(s.reasoning)}</div></div>`;
+    });
+  }
+  if (p.controllable_variables && p.controllable_variables.length) {
+    html += '<p style="margin-top:10px"><span class="badge">可控变量（加速目标）</span></p>';
+    p.controllable_variables.forEach(c => {
+      html += `<div class="lev"><b>${esc(c.variable_name)}</b> 可控${esc(c.controllability)} · 影响${esc(c.potential_impact)}
+        <div class="var-desc">当前：${esc(c.current_state)} → ${esc(c.suggested_direction)}</div></div>`;
+    });
+  }
+  html += `<p class="var-desc" style="margin-top:8px">预测置信度：<b>${esc(p.confidence)}</b></p>`;
+  if (p.reasoning) html += `<p class="var-desc">${esc(p.reasoning)}</p>`;
+  card(data.title, html);
+}
+
+function renderL5(data) {
+  const a = data.advice;
+  let html = `<p style="margin-bottom:12px">${esc(a.summary)}</p>`;
+  (a.action_cards||[]).forEach(c => {
+    html += `<div class="action"><h4>[${c.priority}] ${esc(c.title)}</h4>
+      <div class="var-meta">预期提升 ${esc(c.expected_probability_lift)} · 时间 ${esc(c.time_cost)} · 难度 ${esc(c.difficulty)}</div>
+      <div class="var-desc" style="margin:4px 0">理论依据：${esc(c.theory_basis)}</div>
+      <div class="var-desc">${esc(c.rationale)}</div>
+      <ol>${(c.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div>`;
+  });
+  if (a.disclaimer) html += `<div class="disclaimer">${esc(a.disclaimer)}</div>`;
+  card(data.title, html);
+}
+
+// ===== 工具 =====
+function esc(s) { return (s==null?'':String(s)).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function pct(n) { return (n==null?'—':Math.round(n*100)+'%'); }
+function setStatus(t) { $('status-text').textContent = t; }
+function appendError(m) { card('错误', `<p class="gap-不足">${esc(m)}</p>`); }
+function resetAll() {
+  $('goal-input').value=''; $('framework-display').innerHTML=''; $('answers-form').innerHTML='';
+  $('results').innerHTML=''; $('step-answers').classList.add('hidden');
+  window._fw=null;
+}
+</script>
+</body>
+</html>
