@@ -141,7 +141,7 @@
 
 <div class="status hidden" id="global-status"><span class="spinner"></span> <span id="status-text">分析中…</span></div>
 
-<script src="profile.js"></script>
+<script src="/static/profile.js?v=3"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const api = location.origin;
@@ -173,30 +173,35 @@ async function startFramework() {
   }
 }
 
-// ===== 渲染 L0 框架 + 生成答案输入框 =====
+// ===== 渲染 L0 框架 + 生成答案输入框（问题与控件同卡片） =====
 function renderFramework(fw) {
   let html = `<p><b>目标事件：</b>${esc(fw.goal.raw_input)}</p>`;
   const ptLabel = ({when:'何时发生', probability:'达成概率', how:'如何达成', whether:'是否发生'})[fw.goal.problem_type] || '达成概率';
   html += `<p class="var-meta">问题类型：${ptLabel}（系统对这个问题的理解，若与你的原意不符请重新表述目标）</p>`;
   if (fw.result_definition) html += `<p class="var-desc"><b>结果定义：</b>${esc(fw.result_definition)}</p>`;
-  const showVars = (title, vars) => {
+  // 紧凑变量概览（只列名称+权重，不重复问题——问题在下方答案卡片里）
+  const summarize = (title, vars) => {
     if (!vars || !vars.length) return '';
-    let h = `<p style="margin-top:10px"><span class="badge">${title}</span></p>`;
-    vars.forEach(v => {
-      h += `<div class="var-item"><span class="var-name">${esc(v.name)}</span><span class="var-meta">${v.var_type} · 权重${v.weight} · ${v.collection_method} · ${formLabel(v.collection_form)}</span>`;
-      h += `<div class="var-desc">${esc(v.description)}</div>`;
-      h += `<div class="var-q">问：${esc(v.question)}</div></div>`;
-    });
-    return h;
+    return `<p style="margin-top:10px"><span class="badge">${title}</span> <span class="var-meta">${vars.map(v => esc(v.name)+'('+v.weight+')').join(' · ')}</span></p>`;
   };
-  html += showVars('个人变量 personal', fw.personal_variables);
-  html += showVars('系统变量 system', fw.system_variables);
+  html += summarize('个人变量', fw.personal_variables);
+  html += summarize('系统变量', fw.system_variables);
   $('framework-display').innerHTML = html;
 
-  // 生成答案输入框（按 collection_form 渲染不同控件）
+  // 答案卡片：变量名+说明+问题+控件 在同一张卡片
   let formHtml = '';
   const allVars = (fw.personal_variables||[]).concat(fw.system_variables||[]);
-  allVars.forEach((v, i) => { formHtml += renderControl(v, i); });
+  const groups = [
+    {label: '个人变量（请如实填写）', vars: fw.personal_variables||[]},
+    {label: '系统/环境变量（可留空，系统会自动估计）', vars: fw.system_variables||[]},
+  ];
+  let idx = 0;
+  groups.forEach(g => {
+    if (!g.vars.length) return;
+    formHtml += `<p style="margin:14px 0 6px"><span class="badge">${esc(g.label)}</span></p>`;
+    g.vars.forEach(v => { formHtml += renderControl(v, idx++); });
+  });
+  // 更新全局索引映射（allVars 顺序 = personal + system，与 idx 递增一致）
   $('answers-form').innerHTML = formHtml;
 }
 
@@ -216,12 +221,13 @@ function renderControl(v, i) {
   }
   const form = v.collection_form || 'text';
   const meta = `${v.var_type} · ${formLabel(form)}`;
+  const desc = v.description ? `<div class="var-desc">${esc(v.description)}</div>` : '';
   const q = `<div class="var-q">${esc(v.question)}</div>`;
   if (form === 'scale') {
     const lo = v.scale_min ?? 1, hi = v.scale_max ?? 10, mid = Math.round((lo+hi)/2);
     return `<div class="answer-block">
       <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
-      ${q}
+      ${desc}${q}
       <div class="scale-row">
         <span class="scale-label">${esc(v.scale_low_label||lo)}</span>
         <input type="range" id="ans-${i}" min="${lo}" max="${hi}" value="${mid}" oninput="$('scaleval-${i}').textContent=this.value">
@@ -232,7 +238,7 @@ function renderControl(v, i) {
   if (form === 'numeric') {
     return `<div class="answer-block">
       <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
-      ${q}
+      ${desc}${q}
       <div class="row"><input type="number" id="ans-${i}" step="any" placeholder="输入数值"><span class="unit">${esc(v.unit||'')}</span></div>
     </div>`;
   }
@@ -242,13 +248,13 @@ function renderControl(v, i) {
     ).join('');
     return `<div class="answer-block">
       <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
-      ${q}
+      ${desc}${q}
       <div class="choice-row">${radios}</div>
     </div>`;
   }
   return `<div class="answer-block">
     <label>${esc(v.name)} <span class="var-meta">[${meta}]</span></label>
-    ${q}
+    ${desc}${q}
     <textarea id="ans-${i}" placeholder="自由回答"></textarea>
   </div>`;
 }
@@ -347,6 +353,10 @@ function card(title, inner) {
 // ===== 各层渲染 =====
 function renderL1(data) {
   const m = data.matrix;
+  // 深层档案 L2 观测层：隐性信号 + 用户答案自动沉淀进档案
+  if (window.PRISE && window.PRISE.profile && m.implicit_signals) {
+    try { window.PRISE.profile.recordObservation(m.goal.raw_input, m.implicit_signals, m.explicit_answers); } catch (e) { console.error('obs record failed:', e); }
+  }
   let html = '';
   if (m.implicit_signals && m.implicit_signals.length) {
     m.implicit_signals.forEach(s => {
@@ -397,6 +407,10 @@ function renderL3(data) {
 
 function renderL4(data) {
   const p = data.prediction;
+  // 深层档案 L3 历史层：预测记录存档（待用户回填实际结果）
+  if (window.PRISE && window.PRISE.profile) {
+    try { window.PRISE.profile.recordPrediction(window._fw ? window._fw.goal.raw_input : '', window._fw ? window._fw.goal.problem_type : '', p); } catch (e) { console.error('pred record failed:', e); }
+  }
   let html = '';
   const b = p.baseline;
   html += `<p><span class="badge">基线预测（保持现状）</span></p>`;
@@ -430,6 +444,32 @@ function renderL4(data) {
     });
   }
   html += `<p class="var-desc" style="margin-top:8px">预测置信度：<b>${esc(p.confidence)}</b></p>`;
+  // 蒙特卡洛仿真摘要（概率接地来源）
+  if (p.simulation && p.simulation.total_runs > 0) {
+    const s = p.simulation;
+    html += `<p style="margin-top:12px"><span class="badge">蒙特卡洛仿真（概率接地）</span></p>`;
+    html += `<div class="scenario" style="border-left:3px solid var(--green)">`;
+    html += `<div class="prob" style="color:var(--green)">${pct(s.probability)} <span class="var-meta" style="font-size:13px">仿真达成率（${s.achieved_count}/${s.total_runs} 次）</span></div>`;
+    if (s.time_distribution && Object.keys(s.time_distribution).length) {
+      const total = Object.values(s.time_distribution).reduce((a,b)=>a+b, 0);
+      html += `<div style="margin-top:8px"><b class="var-meta">达成时间分布：</b></div>`;
+      Object.entries(s.time_distribution).sort().forEach(([bucket, count]) => {
+        const w = total ? Math.round(count/total*100) : 0;
+        html += `<div class="row" style="align-items:center;gap:8px;margin:4px 0">
+          <span class="var-meta" style="flex:0 0 110px">${esc(bucket)}步</span>
+          <div class="pct-bar" style="flex:1;margin:0"><div class="pct-fill" style="width:${w}%"></div></div>
+          <span class="var-meta" style="flex:0 0 70px;text-align:right">${count}次 · ${w}%</span>
+        </div>`;
+      });
+    }
+    if (s.key_blockers && s.key_blockers.length) {
+      html += `<div style="margin-top:8px"><b class="var-meta">主要瓶颈：</b></div>`;
+      s.key_blockers.forEach(([name, count]) => {
+        html += `<div class="lev">🔴 ${esc(name)} <span class="var-meta">出现 ${count} 次</span></div>`;
+      });
+    }
+    html += `<div class="var-desc" style="margin-top:6px">${esc(s.method_note || '')}</div></div>`;
+  }
   if (p.reasoning) html += `<p class="var-desc">${esc(p.reasoning)}</p>`;
   card(data.title, html);
 }

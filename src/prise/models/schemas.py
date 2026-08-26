@@ -273,11 +273,41 @@ class ControllableVariable(BaseModel):
     )
 
 
+class SimulationSummary(BaseModel):
+    """蒙特卡洛仿真摘要（借鉴 MiroFish「仿真即推理」范式，个人微观改造）。
+
+    概率来自规则引擎驱动的蒙特卡洛 N 次仿真，非 LLM 估算；
+    规则引擎是大五→决策映射的简化模型，诚实标注其近似性。
+    回答用户核心三问：能否实现(概率)/何时实现(时间分布)/为何未达(瓶颈)。
+    """
+
+    total_runs: int = Field(0, description="蒙特卡洛仿真总次数")
+    achieved_count: int = Field(0, description="达成目标的次数")
+    probability: float = Field(
+        0.0, ge=0, le=1, description="达成概率 = achieved/total"
+    )
+    time_distribution: dict[str, int] = Field(
+        default_factory=dict,
+        description="达成步数区间->次数，回答「何时实现」",
+    )
+    key_blockers: list[tuple[str, int]] = Field(
+        default_factory=list,
+        description="[(阻断原因, 次数)] Top3，回答「为何未达」",
+    )
+    mean_final_progress: float = Field(
+        0.0, description="未达成者平均最终进度（0-100）"
+    )
+    method_note: str = Field(
+        "蒙特卡洛多智能体仿真（规则引擎驱动，借鉴 MiroFish 仿真即推理范式）",
+        description="方法说明，诚实标注近似性",
+    )
+
+
 class PredictionResult(BaseModel):
     """L4 输出：预测结果。
 
-    理论基础：概率预测 + 干预分析 + 贝叶斯更新。
-    对比基线与干预场景，识别可控杠杆变量。
+    理论基础：概率预测 + 干预分析 + 贝叶斯更新 + 蒙特卡洛仿真。
+    baseline.probability 优先采用仿真概率（接地），LLM 负责推理与干预场景。
     """
 
     goal: Goal
@@ -292,6 +322,9 @@ class PredictionResult(BaseModel):
         "中", description="预测置信度"
     )
     reasoning: str = Field("", description="整体预测推理")
+    simulation: SimulationSummary | None = Field(
+        None, description="蒙特卡洛仿真摘要（启用仿真器时填充，概率接地）"
+    )
 
 
 # ===== L5：建议层输出 =====
