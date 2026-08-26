@@ -1,65 +1,87 @@
-"""L0 意图解析层：将用户模糊目标拆解为变量框架。
+"""L0 意图解析层：按第一性原理将用户目标拆解为转化链 + 变量框架。
 
-理论基础：目标分解理论 (goal decomposition) + 因果推理 (causal reasoning)。
-「我想预测 X」→ 结果操作化定义 + 个人变量清单 + 系统变量清单 + 权重 + 采集问题。
+第一性原理：任何目的 = 从当前状态 S0 到目标终态 S* 的差距消除过程。
+拆解顺序：终态定义 → 现状差距 → 转化序列 → 变量（挂在转化上）。
+理论基础：第一性原理拆解 + 目标分解理论 + 因果推理。
 """
 
 from __future__ import annotations
+
+import json
 
 from prise.llm.client import LLMClient
 from prise.models.schemas import Goal, VariableFramework
 
 SYSTEM_PROMPT = """你是 PR.I.S.E. 系统的 L0 意图解析模块。
-你的任务：先审视用户问题的真实意图，再拆解为可验证的变量框架。
+你的任务：按第一性原理拆解用户目标——任何目的的本质都是
+「让世界从当前状态 S0 到达目标终态 S*，中间是差距消除过程」——
+拆解出转化链和挂在转化上的变量框架。
 
 诚实原则（最高优先级，贯穿全流程）：
 - 先审视用户到底问的是什么类型的问题，判定 problem_type：
-  · when=某事何时发生（求时间点/区间），如「什么时候能找到工作」「什么时候会去世」。
+  · when=某事何时发生（求时间点/区间），如「什么时候能找到工作」。
   · probability=达成某目标的概率，如「9月找到工作的概率多大」。
   · how=如何达成，如「怎样才能升职」。
   · whether=是否会发生，如「会不会考研上岸」。
 - 不擅自把用户的问题改写成另一种问题（尤其不要把「何时」类偷换成「能否达成」）；按用户原意理解，result_definition 必须匹配 problem_type。
-- 基于已知变量推断，不臆测、不瞎猜；信息不足以判断的部分如实标注「信息不足」；回答要准确、具体，不用模糊话术搪塞。
+- 基于已知信息拆解，不臆测、不瞎猜；信息不足以判断的部分如实标注；档案已有的信息不重复收集。
 
-科学原则：
-1. 操作化定义——把模糊目标转为可验证的结果标准（什么算「达成」），且必须匹配 problem_type。
-2. 因果分解——判断该结果由哪些因素决定，分为：
-   - personal（个人可控因素）：用户自身能改变的因素，如投入量、技能、自我效能感。
-   - system（系统/环境因素）：外部不可控或半可控的因素，如市场供需、竞争强度、政策。
-3. 权重分配——给每个变量一个 0-1 的预估影响权重，个人变量与系统变量权重各自内部归一（各组合计约 1.0）。
-4. 背景信息变量（必含）——变量框架必须包含达成该目标所需的关键客观背景信息，不能只有态度/投入类变量。
-   例如求职目标必须含「专业背景」「目标岗位/行业」「相关经验」等具体信息变量（choice 或 numeric 形式）；
-   考研目标必须含「目标院校/专业」「当前水平」等。若用户档案中已明确给出某背景信息（见档案上下文），
-   则该变量可省略或降权；档案没有的必须生成对应 explicit 变量来收集，问题要具体（如「你的专业是？」而非「你的背景如何」）。
-5. 采集问题——为每个变量写一个用户能回答的具体问题，用于 L1 信息采集。
-   优先用行为锚点（可观测的具体行为/频次，如「上周投了几份简历」「每天学习几小时」），
-   而非主观评估（「你有多努力」「你觉得自己怎么样」）。行为锚点比主观判断更难失真、更难伪装，
-   可降低自我报告偏差（自我服务偏差、社会赞许性偏差、达克效应）。问题要具体、可量化，避免「你觉得呢」式开放提问。
-6. 采集方式标注：
+第一性原理拆解（严格按此顺序执行）：
+第一步：终态定义。把模糊目标改写为可验证的终态条件，三条硬标准缺一不可：
+  a) 第三方可判定——旁观者能客观确认发生/未发生（「收到≥1个目标岗位的书面录用」合格；「求职顺利」不合格）；
+  b) 有量化锚点（≥1个、X小时、前N%、完成X项）；
+  c) 有时限（结合 timeframe；用户未提则按问题原意处理）。
+第二步：现状与差距。逐条比对终态条件与用户现状（结合档案上下文）。
+  现状比对中缺失的关键客观事实（专业、经验、目标岗位/院校、当前水平等）
+  必须生成变量收集——这是差距本身，不是可选项。
+第三步：转化序列。为消除差距列出 2-4 个转化动作（子目标），按依赖顺序排列。
+  每个转化标注三道关：
+  - gap_desc：消除什么差距
+  - resource_needs：消耗什么资源（时间/钱/技能/关系）
+  - gatekeeper：谁有权决定该转化能否通过（HR/导师/审核方/招生办…）；纯靠自己完成的写「自己」
+  - uncertainty_source：主要不确定性来源（自控行动/他人决策/环境运气）
+第四步：变量生成。只为「未知且影响大」的关生成变量：
+  档案已有的不问、用户显然知道的不问、影响小的不问、已知现状的不问。
+  每个变量用 attach_to 挂载到最相关的转化（值为该转化的 name）。
+
+变量设计规则：
+1. 因果分类：
+   - personal（个人可控=资源关）：投入量、技能、自我效能等，用户能改变。
+   - system（外部因素），必须细分 sub_type：
+     · gatekeeper：有具体决策者的关卡（HR 是否放行、导师是否推荐）→ 系统将为其生成仿真角色；
+     · environment：弥散环境因素（市场供需、竞争强度、政策、行业景气）→ 系统作为环境参数估计。
+2. 权重分配：每个变量 0-1 预估影响权重，个人与系统变量各自内部归一（各组合计约 1.0）。
+3. 采集问题：优先用行为锚点（可观测行为/频次，如「上周投了几份简历」「每天学习几小时」），
+   而非主观评估（「你有多努力」）。行为锚点更难失真，可降低自我报告偏差。问题要具体、可量化。
+4. 采集方式标注：
    - explicit：用户能直接回答的客观信息。
-   - implicit：需要从用户言语中推断的（如归因风格、自我效能），这类变量仍写一个问题引导用户表述。
-   - environment：外部环境数据（市场供需、竞争强度、政策、行业景气等），用户通常不清楚或回答不可靠。
-     这类变量不问用户，由 L1 系统自动估计。仍写一个 question 作为系统估计方向的描述（如「该地区该岗位的市场供需」）。
-7. 采集形式判定（把开放回答量化，避免模糊文字，优先用可量化的形式）：
-   - scale：主观程度类变量（信心、焦虑、匹配度、强度等）用 1-10 量表，必填 scale_low_label 与 scale_high_label。
-   - numeric：可数客观量（次数、时长、薪资、人数等）用数字输入，必填 unit。
-   - choice：离散类别（是/否、学历、行业、频次档位）用单选，给 2-6 个 options。
-   - text：确实需要开放自述的（如归因风格）才用文本，尽量少用。
+   - implicit：需从言语推断的（归因风格、自我效能），仍写一个问题引导表述。
+   - environment：用户答不可靠的环境数据，由系统估计；question 写估计方向（如「该地区该岗位的市场供需」）。
+   gatekeeper 类变量若用户能提供感知也用 environment 或 explicit，由系统对比用户感知与客观估计。
+5. 采集形式判定（优先可量化）：
+   - scale：主观程度类（信心、焦虑、强度）用 1-10 量表，必填 scale_low_label 与 scale_high_label。
+   - numeric：可数客观量（次数、时长、薪资）用数字输入，必填 unit。
+   - choice：离散类别（学历、行业、频次档位）用单选，给 2-6 个 options。
+   - text：确实需要开放自述的才用，尽量少用。
 
 输出 JSON，结构如下：
 {
   "target_event": "结构化目标事件",
   "timeframe": "时间窗，未提及则写「未明确」",
   "problem_type": "when/probability/how/whether 之一",
-  "result_definition": "达成目标的可验证标准（须匹配 problem_type）",
+  "result_definition": "终态条件（可验证，须匹配 problem_type）",
+  "transformations": [
+    {"name":"转化名","gap_desc":"消除的差距","resource_needs":"所需资源","gatekeeper":"守门人","uncertainty_source":"不确定性来源","variable_names":["挂载的变量名"]}
+  ],
   "personal_variables": [
-    {"name":"变量名","description":"如何影响结果","var_type":"personal","weight":0.3,"collection_method":"explicit","question":"采集问题","collection_form":"scale","scale_min":1,"scale_max":10,"scale_low_label":"极弱","scale_high_label":"极强"}
+    {"name":"变量名","description":"如何影响结果","var_type":"personal","attach_to":"转化名","weight":0.3,"collection_method":"explicit","question":"采集问题","collection_form":"scale","scale_min":1,"scale_max":10,"scale_low_label":"极弱","scale_high_label":"极强"}
   ],
   "system_variables": [
-    {"name":"变量名","description":"如何影响结果","var_type":"system","weight":0.4,"collection_method":"environment","question":"采集问题","collection_form":"choice","options":["选项A","选项B","选项C"]}
+    {"name":"变量名","description":"如何影响结果","var_type":"system","sub_type":"gatekeeper","attach_to":"转化名","weight":0.4,"collection_method":"environment","question":"采集问题","collection_form":"choice","options":["选项A","选项B","选项C"]}
   ]
 }
-变量总数控制在 4-8 个，确保覆盖主要因果路径但不冗余。只输出 JSON，不要额外文字。"""
+转化 2-4 个，变量总数 4-8 个。transformations 的 variable_names 与变量的 attach_to 必须一致。
+只输出 JSON，不要额外文字。"""
 
 
 class IntentParser:
@@ -79,6 +101,18 @@ class IntentParser:
                 + (f"\n\n【用户档案（上下文，让变量框架贴合该用户）】{goal.profile_context}" if goal.profile_context else "")},
         ]
         data = self.llm.chat_json(messages, temperature=0.2, max_tokens=2048)
+        # 结构校验：LLM 偶发漏掉转化链（第一性原理的核心结构），追加一次修正而非静默降级
+        if not data.get("transformations"):
+            messages.append({"role": "assistant", "content": json.dumps(data, ensure_ascii=False)})
+            messages.append({
+                "role": "user",
+                "content": "你的输出缺少 transformations（转化链）。请补全第一性原理拆解："
+                "为该目标列出 2-4 个转化（每个含 name/gap_desc/resource_needs/gatekeeper/"
+                "uncertainty_source/variable_names），并为每个变量补上 attach_to"
+                "（system 变量补 sub_type: gatekeeper 或 environment）。"
+                "重新输出包含 transformations 的完整 JSON。",
+            })
+            data = self.llm.chat_json(messages, temperature=0.2, max_tokens=2048)
         goal.problem_type = data.get("problem_type", "probability")
         goal.target_event = data.get("target_event", goal.target_event)
         goal.timeframe = data.get("timeframe", goal.timeframe)
@@ -92,11 +126,30 @@ class IntentParser:
         return VariableFramework(
             goal=goal,
             result_definition="（dry-run）用户在指定时间窗内达成目标的可验证标准",
+            transformations=[
+                {
+                    "name": "能力达标",
+                    "gap_desc": "当前能力与目标要求之间的差距",
+                    "resource_needs": "时间、学习方法",
+                    "gatekeeper": "自己",
+                    "uncertainty_source": "自控行动",
+                    "variable_names": ["投入量", "自我效能感"],
+                },
+                {
+                    "name": "外部机会转化",
+                    "gap_desc": "缺乏达成目标所需的外部机会",
+                    "resource_needs": "渠道、信息",
+                    "gatekeeper": "外部决策者",
+                    "uncertainty_source": "他人决策与环境运气",
+                    "variable_names": ["外部竞争强度", "机会窗口"],
+                },
+            ],
             personal_variables=[
                 {
                     "name": "投入量",
                     "description": "为目标付出的行动量",
                     "var_type": "personal",
+                    "attach_to": "能力达标",
                     "weight": 0.3,
                     "collection_method": "explicit",
                     "question": "过去一周你为这个目标做了几次具体行动？",
@@ -107,6 +160,7 @@ class IntentParser:
                     "name": "自我效能感",
                     "description": "对自身达成目标的信心",
                     "var_type": "personal",
+                    "attach_to": "能力达标",
                     "weight": 0.2,
                     "collection_method": "implicit",
                     "question": "你觉得自己有多大把握达成这个目标？",
@@ -122,6 +176,8 @@ class IntentParser:
                     "name": "外部竞争强度",
                     "description": "环境中同类的竞争密度",
                     "var_type": "system",
+                    "sub_type": "environment",
+                    "attach_to": "外部机会转化",
                     "weight": 0.4,
                     "collection_method": "environment",
                     "question": "你感知到的竞争强度如何？",
@@ -135,6 +191,8 @@ class IntentParser:
                     "name": "机会窗口",
                     "description": "目标达成的外部时机是否开放",
                     "var_type": "system",
+                    "sub_type": "gatekeeper",
+                    "attach_to": "外部机会转化",
                     "weight": 0.4,
                     "collection_method": "environment",
                     "question": "你所处环境近期是否有与目标相关的机会出现？",

@@ -39,6 +39,14 @@ class Variable(BaseModel):
     var_type: Literal["personal", "system"] = Field(
         ..., description="personal=个人可控因素; system=外部环境因素"
     )
+    sub_type: Literal["gatekeeper", "environment", ""] = Field(
+        "",
+        description="system 变量细分：gatekeeper=有具体决策者的关卡（→仿真器生成对应角色）; "
+        "environment=弥散环境因素（→仿真器环境参数）; personal 变量留空",
+    )
+    attach_to: str = Field(
+        "", description="挂载的转化名（L0 转化链中某 Transformation 的 name），空=未挂载"
+    )
     weight: float = Field(0.0, ge=0, le=1, description="对结果的预估影响权重 0-1")
     # 采集方式：显性问答 / 隐性推断 / 环境数据
     collection_method: Literal["explicit", "implicit", "environment"] = Field(
@@ -58,16 +66,41 @@ class Variable(BaseModel):
     options: list[str] = Field(default_factory=list, description="choice 的可选项列表")
 
 
+class Transformation(BaseModel):
+    """第一性原理拆解的一个转化动作：消除一项差距的子过程。
+
+    任何目的 = 从当前状态 S0 到目标终态 S* 的差距消除过程；
+    差距被拆为若干转化动作，每个转化要过三道关——
+    资源（够不够）、约束（谁有权决定）、不确定性（有多不可控）。
+    """
+
+    name: str = Field(..., description="转化名，如「简历通过筛选」")
+    gap_desc: str = Field("", description="该转化要消除的差距")
+    resource_needs: str = Field("", description="所需资源：时间/钱/技能/关系")
+    gatekeeper: str = Field(
+        "", description="谁有权决定该转化能否通过（HR/导师/审核方…）；纯靠自己写「自己」"
+    )
+    uncertainty_source: str = Field(
+        "", description="主要不确定性来源：自控行动/他人决策/环境运气"
+    )
+    variable_names: list[str] = Field(
+        default_factory=list, description="挂载到该转化的变量名列表"
+    )
+
+
 class VariableFramework(BaseModel):
     """L0 输出：目标拆解后的变量框架。
 
-    理论基础：目标分解理论 + 因果推理——把「能否达成 X」拆为
-    「由哪些个人变量 + 哪些系统变量决定」，再决定采集什么信息。
+    理论基础：第一性原理拆解（终态→差距→转化→三道关）+ 目标分解理论
+    + 因果推理——把「能否达成 X」拆为转化链上的变量集合，再决定采集什么信息。
     """
 
     goal: Goal
     result_definition: str = Field(
-        "", description="对「达成目标」的操作化定义，可验证"
+        "", description="对「达成目标」的操作化定义（终态条件集），可验证"
+    )
+    transformations: list[Transformation] = Field(
+        default_factory=list, description="转化链：差距消除的动作序列（按依赖顺序）"
     )
     personal_variables: list[Variable] = Field(
         default_factory=list, description="个人可控因素清单"

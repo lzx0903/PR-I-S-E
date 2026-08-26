@@ -42,6 +42,38 @@
     { key: "Fe", name: "外倾情感" }, { key: "Fi", name: "内倾情感" },
   ];
 
+  // ===== 人格归一化层：三套系统统一到大五 =====
+  // 优先级：大五（实测/自填/推断）> 荣格八维换算 > 无（中值）
+  // 八维→大五映射（基于 McCrae & Costa 1989 相关研究的近似换算）：
+  //   O ← 直觉功能 (Ne+Ni)/2；C ← 计划/秩序功能 (Te+Si)/2
+  //   E ← 外倾功能能量 50+((Se+Fe)-(Si+Fi))/4；A ← 情感功能 (Fe+Fi)/2
+  //   N ← 八维无对应维度，取中值 50（不臆造）
+  function resolveBigFive(p) {
+    const bf = p.personality.bigFive, jg = p.personality.jung;
+    const bfVals = Object.values(bf);
+    const bfHas = p.personality.source === "tested" || bfVals.some(v => v != null && v !== 50);
+    if (bfHas) {
+      const srcLabel = p.personality.source === "tested" ? "实测" : p.personality.source === "mixed" ? "实测+自填" : "自填";
+      return { values: { ...bf }, source: "bigfive", label: srcLabel };
+    }
+    const jgVals = Object.values(jg);
+    if (jgVals.filter(v => v != null && v !== 50).length >= 4) {
+      const g = (a, b) => Math.round(((jg[a] ?? 50) + (jg[b] ?? 50)) / 2);
+      return {
+        values: {
+          O: g("Ne", "Ni"),
+          C: g("Te", "Si"),
+          E: Math.max(0, Math.min(100, Math.round(50 + (((jg.Se ?? 50) + (jg.Fe ?? 50)) - ((jg.Si ?? 50) + (jg.Fi ?? 50))) / 4))),
+          A: g("Fe", "Fi"),
+          N: 50,  // 八维无法映射神经质，取中值
+        },
+        source: "jung_converted",
+        label: "八维换算",
+      };
+    }
+    return null;
+  }
+
   const BIG_FIVE_ITEMS = [
     { id: 1, text: "我富有想象力", dim: "O", reverse: false },
     { id: 2, text: "我喜欢思考、探索各种想法", dim: "O", reverse: false },
@@ -206,8 +238,11 @@
           <!-- ===== 人格特征 ===== -->
           <div class="pf-section" style="display:flex;justify-content:space-between;align-items:center">
             <b>🧠 人格特征</b>
-            <span class="var-meta">大五（信效度高）为主 · MBTI 轻填 · 八维进阶</span>
+            <span class="var-meta">三套系统任选导入 · 处理时大五优先</span>
           </div>
+          ${resolvedBigFiveLine(p)}
+
+          <div class="var-meta" style="margin-bottom:8px">导入任一体系即可——有哪套填哪套：有实测大五直接用；只有八维会自动换算成大五；MBTI 仅作辅助参考（信效度较低，不参与换算）</div>
 
           <div class="pf-tabs">
             <button class="ghost pf-tab active" onclick="PRISE.profile.showTab('self')">自填大五</button>
@@ -290,6 +325,23 @@
 
   function showTab(t) {
     document.getElementById("pf-tab-self").classList.toggle("hidden", t !== "self");
+  }
+
+  // 归一化状态条：显示当前生效的人格来源与统一后的大五值
+  function resolvedBigFiveLine(p) {
+    const r = resolveBigFive(p);
+    if (!r) {
+      return `<div style="padding:8px 12px;background:#101828;border-radius:8px;margin:8px 0;font-size:12px;color:var(--muted)">
+        ⚙ 当前无人格数据——预测时仿真角色将用中值人格（不接地）。建议实测大五或填八维。
+      </div>`;
+    }
+    const v = r.values;
+    const dimStr = BIG_FIVE_DIM.map(d => `${d.key}=${v[d.key]}`).join(" · ");
+    const note = r.source === "jung_converted" ? "（由八维换算；神经质 N 无对应维度，取中值 50）" : "";
+    return `<div style="padding:8px 12px;background:#101828;border-radius:8px;margin:8px 0;font-size:12px">
+      <b style="color:var(--accent)">⚙ 生效人格：大五（${r.label}）</b>
+      <div style="margin-top:4px">${dimStr}${note ? `<div style="color:var(--muted);margin-top:2px">${note}</div>` : ""}</div>
+    </div>`;
   }
 
   // ===== 快速录入：图片 =====
@@ -479,16 +531,24 @@
     render();
   }
 
-  // ===== 暴露：档案摘要（供 L0/L1 上下文） =====
+  // ===== 暴露：档案摘要（供 L0/L1 上下文与仿真器人格接地） =====
   function get() {
     const p = load();
-    const bf = p.personality.bigFive;
     const jg = p.personality.jung;
-    const bfStr = BIG_FIVE_DIM.map(d => `${d.key}=${bf[d.key] ?? "?"}`).join(" ");
+    const resolved = resolveBigFive(p);
     const jgStr = JUNG_FUNC.map(f => `${f.key}=${jg[f.key] ?? "?"}`).join(" ");
     let summary = `基本信息：${p.basic.name||"匿名"}，${p.basic.age||"?"}岁，${p.basic.location||"?"}，${p.basic.industry||"?"}，${p.basic.status||"?"}；` +
-      `背景：教育${p.background.education||"?"}，经历${p.background.experience||"?"}，技能${p.background.skills||"?"}；` +
-      `大五(${p.personality.source||"未测"}): ${bfStr}；八维: ${jgStr}；MBTI: ${p.personality.mbti || "未填"}`;
+      `背景：教育${p.background.education||"?"}，经历${p.background.experience||"?"}，技能${p.background.skills||"?"}；`;
+    if (resolved) {
+      const rv = resolved.values;
+      const bfStr = BIG_FIVE_DIM.map(d => `${d.key}=${rv[d.key]}`).join(" ");
+      summary += `大五(${resolved.label}): ${bfStr}`;
+      if (resolved.source === "jung_converted") summary += "【此为八维换算结果，N 维无对应取中值】";
+      summary += `；原始八维: ${jgStr}`;
+    } else {
+      summary += `大五: 未提供；八维: ${jgStr}`;
+    }
+    if (p.personality.mbti) summary += `；MBTI(仅参考): ${p.personality.mbti}`;
     // 模式层画像注入上下文（校正 L0/L3/L4）
     if (p.insights && p.insights.summary) {
       summary += `；【历史模式画像（基于${p.observations.length}次观测与${p.predictions.length}次预测，可信度高于自报）】${p.insights.summary}`;
@@ -497,7 +557,14 @@
     return {
       basic: p.basic,
       background: p.background,
-      personality: { bigFive: bf, jung: jg, mbti: p.personality.mbti, source: p.personality.source },
+      personality: {
+        bigFive: resolved ? resolved.values : p.personality.bigFive,  // 归一化后的大五（仿真器接地用）
+        resolvedSource: resolved ? resolved.source : null,           // bigfive | jung_converted | null
+        resolvedLabel: resolved ? resolved.label : null,
+        jung: jg,
+        mbti: p.personality.mbti,
+        source: p.personality.source,
+      },
       insights: p.insights,
       observations: p.observations,
       predictions: p.predictions,

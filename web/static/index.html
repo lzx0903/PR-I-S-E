@@ -6,95 +6,198 @@
 <title>PR.I.S.E. 行为预测与辅助决策系统</title>
 <style>
   :root {
-    --bg: #0f1420; --card: #1a2236; --border: #2a3550;
+    --bg: #0f1420; --card: #1a2236; --border: #2a3550; --card-deep: #0d1320;
     --text: #e6e9f2; --muted: #8b94a8; --accent: #6c8cff;
     --green: #4ade80; --amber: #fbbf24; --red: #f87171;
-    --radius: 12px;
+    --radius: 12px; --radius-sm: 8px;
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.6;
-    padding: 24px; max-width: 920px; margin: 0 auto;
+    background: var(--bg); color: var(--text); line-height: 1.65;
+    padding: 0 24px 48px; max-width: 760px; margin: 0 auto;
   }
-  h1 { font-size: 22px; letter-spacing: 1px; }
+  /* ===== 字号阶梯：20 / 15 / 14 / 13 / 12 ===== */
+  h1 { font-size: 20px; letter-spacing: 1px; }
   h1 span { color: var(--accent); }
-  .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .layer-title, .summary-name { font-size: 15px; font-weight: 600; }
+  body, button, input, textarea { font-size: 14px; }
+  .var-desc, .status { font-size: 13px; }
+  .var-meta, .badge, .summary-line { font-size: 12px; }
+
+  /* ===== 顶栏 ===== */
+  .topbar {
+    position: sticky; top: 0; z-index: 30; background: var(--bg);
+    display: flex; justify-content: space-between; align-items: center;
+    padding: var(--sp-4) 0; margin-bottom: var(--sp-6);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .profile-btn {
+    display: flex; align-items: center; gap: var(--sp-2);
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer; font-size: 13px;
+  }
+  .profile-btn:hover { border-color: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--green); }
+
+  /* ===== 档案抽屉 ===== */
+  .drawer-mask {
+    position: fixed; inset: 0; background: rgba(5,8,15,.55);
+    opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 40;
+  }
+  .drawer-mask.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: -480px; width: 460px; max-width: 92vw; height: 100vh;
+    background: var(--bg); border-left: 1px solid var(--border);
+    overflow-y: auto; padding: var(--sp-5); transition: right .25s ease; z-index: 50;
+  }
+  .drawer.open { right: 0; }
+  .drawer-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: var(--sp-4);
+  }
+  .drawer-head b { font-size: 15px; }
+  .drawer-close {
+    background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; padding: 4px 8px;
+  }
+  .drawer-close:hover { color: var(--text); }
+
+  /* ===== 卡片统一规范 ===== */
   .card {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 20px; margin-top: 16px;
+    border-radius: var(--radius); padding: var(--sp-5); margin-top: var(--sp-4);
   }
   label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
   input, textarea {
-    width: 100%; background: #0d1320; border: 1px solid var(--border);
-    border-radius: 8px; padding: 10px 12px; color: var(--text);
-    font-size: 14px; font-family: inherit;
+    width: 100%; background: var(--card-deep); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 10px 12px; color: var(--text);
+    font-size: 14px; font-family: inherit; line-height: 1.6;
   }
   input:focus, textarea:focus { outline: none; border-color: var(--accent); }
-  textarea { resize: vertical; min-height: 44px; }
+  textarea { resize: vertical; min-height: 48px; }
   button {
-    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
     padding: 10px 20px; font-size: 14px; cursor: pointer; font-family: inherit;
     transition: opacity .2s;
   }
   button:hover { opacity: .88; }
   button:disabled { opacity: .4; cursor: not-allowed; }
   button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
-  .row { display: flex; gap: 10px; align-items: center; }
+  .row { display: flex; gap: var(--sp-3); align-items: center; }
   .row > * { flex: 1; }
   .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #243049; color: var(--muted); }
-  .layer-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
-  .layer-title::before { content: ""; width: 4px; height: 16px; background: var(--accent); border-radius: 2px; display: inline-block; }
+
+  /* ===== 目标输入区（视觉中心） ===== */
+  .goal-card { padding: var(--sp-6); margin-top: 0; text-align: center; }
+  .goal-card h2 { font-size: 17px; font-weight: 600; margin-bottom: var(--sp-2); }
+  .goal-card .hint { color: var(--muted); font-size: 13px; margin-bottom: var(--sp-4); }
+  .goal-card textarea { min-height: 64px; font-size: 15px; text-align: center; }
+  .goal-card .row { margin-top: var(--sp-4); justify-content: center; }
+  .goal-card button { flex: 0 0 auto; padding: 11px 32px; font-size: 15px; }
+
+  /* ===== 预测快照卡 ===== */
+  .snapshot {
+    background: var(--card); border: 1px solid var(--accent);
+    border-radius: var(--radius); padding: var(--sp-6); margin-top: var(--sp-4);
+    text-align: center;
+  }
+  .snapshot .goal-line { color: var(--muted); font-size: 13px; margin-bottom: var(--sp-3); }
+  .snapshot .big {
+    font-size: 52px; font-weight: 700; line-height: 1.15; color: var(--accent);
+    letter-spacing: 1px;
+  }
+  .snapshot .big.time { font-size: 34px; }
+  .snapshot .sub-label { color: var(--muted); font-size: 13px; margin-top: var(--sp-1); }
+  .snapshot .badges { display: flex; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); flex-wrap: wrap; }
+  .snapshot .badges .badge { font-size: 12px; }
+  .badge.conf { background: rgba(108,140,255,.15); color: var(--accent); }
+  .badge.sim { background: rgba(74,222,128,.12); color: var(--green); }
+  .snapshot .conclusion {
+    color: var(--text); font-size: 14px; margin-top: var(--sp-4);
+    padding: var(--sp-3) var(--sp-4); background: var(--card-deep); border-radius: var(--radius-sm);
+    text-align: left;
+  }
+  .snapshot .chips { display: flex; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-4); flex-wrap: wrap; }
+  .snapshot .chip {
+    font-size: 12px; color: var(--green); background: rgba(74,222,128,.08);
+    border: 1px solid rgba(74,222,128,.25); border-radius: 999px; padding: 4px 12px;
+  }
+  .snapshot .chip.warn { color: var(--red); background: rgba(248,113,113,.08); border-color: rgba(248,113,113,.25); }
+
+  /* ===== 折叠层卡片 ===== */
+  details.layer-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin-top: var(--sp-3); overflow: hidden;
+  }
+  details.layer-card summary {
+    cursor: pointer; padding: 14px var(--sp-5); display: flex; align-items: baseline;
+    gap: var(--sp-3); list-style: none; user-select: none;
+  }
+  details.layer-card summary::-webkit-details-marker { display: none; }
+  details.layer-card summary:hover { background: rgba(108,140,255,.04); }
+  details.layer-card summary .summary-name { white-space: nowrap; }
+  details.layer-card summary .summary-line { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.layer-card summary::after {
+    content: "▸"; color: var(--muted); transition: transform .2s; flex: 0 0 auto;
+  }
+  details.layer-card[open] summary::after { transform: rotate(90deg); }
+  details.layer-card[open] summary { border-bottom: 1px dashed var(--border); }
+  .layer-body { padding: var(--sp-4) var(--sp-5) var(--sp-5); }
+
   .var-item { padding: 10px 0; border-bottom: 1px dashed var(--border); }
   .var-item:last-child { border-bottom: none; }
   .var-name { font-weight: 600; }
   .var-meta { color: var(--muted); font-size: 12px; margin-left: 8px; }
-  .var-desc { color: var(--muted); font-size: 13px; margin: 4px 0; }
+  .var-desc { color: var(--muted); font-size: 13px; margin: 4px 0; line-height: 1.7; }
   .var-q { font-size: 13px; color: var(--accent); }
-  .answer-block { margin-top: 14px; }
-  .answer-block .var-q { font-size: 13px; color: var(--accent); margin-bottom: 8px; }
+  .answer-block { margin-top: var(--sp-4); }
+  .answer-block .var-q { margin-bottom: var(--sp-2); }
   .scale-row { display: flex; align-items: center; gap: 10px; }
   .scale-row input[type=range] { flex: 1; }
   .scale-label { font-size: 12px; color: var(--muted); min-width: 56px; text-align: center; }
   .scale-val { font-size: 18px; font-weight: 700; color: var(--accent); min-width: 24px; text-align: center; }
-  .choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
-  .radio-opt { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #0d1320; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .choice-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .radio-opt { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: var(--card-deep); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; }
   .radio-opt input { margin: 0; }
   .unit { color: var(--muted); font-size: 13px; flex: 0 0 auto; align-self: center; }
   input[type=range] { accent-color: var(--accent); height: 6px; }
   input[type=number] { width: 140px; }
-  .env-auto { opacity: .85; }
-  .env-hint { padding: 8px 12px; background: #0d1320; border: 1px dashed var(--border); border-radius: 8px; color: var(--amber); font-size: 13px; }
+  .env-hint { padding: 8px 12px; background: var(--card-deep); border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--amber); font-size: 13px; }
+
   .pf-section { margin-top: 14px; margin-bottom: 6px; font-size: 13px; color: var(--text); }
   .pf-scale { margin-bottom: 10px; }
   .pf-scale > label { color: var(--text); }
   .pf-jung { display: inline-block; width: 49%; vertical-align: top; }
-  .pf-q { font-size: 16px; margin: 10px 0; padding: 12px; background: #0d1320; border-radius: 8px; }
+  .pf-q { font-size: 16px; margin: 10px 0; padding: 12px; background: var(--card-deep); border-radius: var(--radius-sm); }
   .pf-likert { display: flex; gap: 6px; flex-wrap: wrap; }
   .pf-likert .radio-opt { flex: 1; justify-content: center; min-width: 48px; }
   .pf-tabs { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
   .pf-tab.active { border-color: var(--accent); color: var(--accent); }
   .pf-test { padding: 10px 0; }
+
   .signal { padding: 8px 0; border-bottom: 1px dashed var(--border); }
   .signal:last-child { border-bottom: none; }
   .sig-type { font-size: 12px; color: var(--amber); }
   .sig-evidence { color: var(--muted); font-size: 13px; font-style: italic; margin-top: 2px; }
-  .snap { display: flex; gap: 16px; padding: 8px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+  .snap { display: flex; gap: var(--sp-4); padding: 8px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
   .snap:last-child { border-bottom: none; }
   .snap b { min-width: 90px; }
   .gap-不足 { color: var(--red); } .gap-接近 { color: var(--amber); }
   .gap-达标 { color: var(--green); } .gap-未知 { color: var(--muted); }
   .attr { padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
   .attr:last-child { border-bottom: none; }
-  .lev { padding: 6px 10px; background: #0d1320; border-radius: 6px; margin: 6px 0; font-size: 13px; }
-  .scenario { padding: 10px; background: #0d1320; border-radius: 8px; margin: 8px 0; }
+  .lev { padding: 6px 10px; background: var(--card-deep); border-radius: 6px; margin: 6px 0; font-size: 13px; }
+  .scenario { padding: var(--sp-3); background: var(--card-deep); border-radius: var(--radius-sm); margin: var(--sp-2) 0; }
   .prob { font-size: 20px; font-weight: 700; }
   .delta { font-size: 13px; }
   .delta.up { color: var(--green); }
-  .action { padding: 12px; background: #0d1320; border-left: 3px solid var(--accent); border-radius: 6px; margin: 10px 0; }
+  .action { padding: var(--sp-3); background: var(--card-deep); border-left: 3px solid var(--accent); border-radius: 6px; margin: 10px 0; }
   .action h4 { font-size: 14px; }
   .action ol { margin: 6px 0 0 18px; font-size: 13px; color: var(--muted); }
-  .disclaimer { margin-top: 14px; padding: 10px; background: #0d1320; border-radius: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+  .disclaimer { margin-top: var(--sp-4); padding: 10px; background: var(--card-deep); border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; text-align: center; }
   .status { color: var(--muted); font-size: 13px; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: middle; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -103,48 +206,82 @@
   .hidden { display: none; }
   .pct-bar { height: 8px; background: var(--border); border-radius: 4px; margin: 6px 0; overflow: hidden; }
   .pct-fill { height: 100%; background: var(--accent); transition: width .6s ease; }
+  .section-label { margin: var(--sp-4) 0 6px; }
+
+  /* ===== 转化链（第一性原理拆解展示） ===== */
+  .chain { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: stretch; margin: var(--sp-2) 0 var(--sp-3); }
+  .chain-node { flex: 1 1 150px; min-width: 130px; background: var(--card-deep); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-2) var(--sp-3); }
+  .chain-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .chain-arrow { align-self: center; color: var(--muted); font-weight: 600; }
 </style>
 </head>
 <body>
 
-<h1>PR<span>.</span>I<span>.</span>S<span>.</span>E<span>.</span></h1>
-<div class="subtitle">行为预测与辅助决策系统 · Prediction & Reasoning for Insight, Support & Evaluation</div>
+<div class="topbar">
+  <div>
+    <h1>PR<span>.</span>I<span>.</span>S<span>.</span>E<span>.</span></h1>
+    <div class="brand-sub">行为预测与辅助决策系统</div>
+  </div>
+  <button class="profile-btn" onclick="toggleDrawer(true)">
+    <span class="dot" id="profile-dot"></span> 用户档案
+  </button>
+</div>
 
-<!-- 用户档案（模块化，profile.js 渲染到此） -->
-<div id="profile-mount"></div>
-
-<!-- 步骤1：输入目标 -->
-<div class="card" id="step-goal">
-  <label>你想预测什么目标？</label>
+<!-- 步骤1：目标输入（视觉中心） -->
+<div class="card goal-card" id="step-goal">
+  <h2>你想预测什么？</h2>
+  <div class="hint">能否实现 · 何时实现 · 怎么更容易 —— 系统将拆解变量、仿真推演后给出接地预测</div>
   <textarea id="goal-input" placeholder="例如：我什么时候能得到一份好的工作"></textarea>
-  <div class="row" style="margin-top:12px">
-    <span></span>
-    <button style="flex:0 0 auto" id="btn-start" onclick="startFramework()">开始拆解</button>
+  <div class="row">
+    <button id="btn-start" onclick="startFramework()">开始拆解</button>
   </div>
 </div>
 
 <!-- 步骤2：变量框架 + 填答案 -->
 <div class="card hidden" id="step-answers">
-  <div class="layer-title">L0 意图解析 —— 变量框架</div>
+  <div class="layer-title" style="margin-bottom:var(--sp-3)">回答以下问题，让预测贴合你的真实情况</div>
   <div id="framework-display"></div>
-  <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
-  <label>请逐个回答以下问题（通道A 显性信息）</label>
   <div id="answers-form"></div>
-  <div class="row" style="margin-top:14px">
+  <div class="row" style="margin-top:var(--sp-4)">
     <button class="ghost" style="flex:0 0 auto" onclick="resetAll()">重新开始</button>
     <button id="btn-analyze" onclick="startAnalyze()">开始预测与分析</button>
   </div>
 </div>
 
-<!-- 步骤3：结果区（逐层流式渲染） -->
+<!-- 步骤3：结果区（快照卡 + 折叠层） -->
 <div id="results"></div>
 
-<div class="status hidden" id="global-status"><span class="spinner"></span> <span id="status-text">分析中…</span></div>
+<div class="status hidden" id="global-status" style="margin-top:var(--sp-4)"><span class="spinner"></span> <span id="status-text">分析中…</span></div>
 
-<script src="/static/profile.js?v=3"></script>
+<!-- 档案抽屉 -->
+<div class="drawer-mask" id="drawer-mask" onclick="toggleDrawer(false)"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <b>用户档案</b>
+    <button class="drawer-close" onclick="toggleDrawer(false)">✕</button>
+  </div>
+  <div id="profile-mount"></div>
+</aside>
+
+<script src="/static/profile.js?v=4"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const api = location.origin;
+
+// ===== 档案抽屉 =====
+function toggleDrawer(open) {
+  $('drawer').classList.toggle('open', open);
+  $('drawer-mask').classList.toggle('open', open);
+  if (!open) refreshProfileDot();
+}
+function refreshProfileDot() {
+  try {
+    const raw = localStorage.getItem('prise.profile.v1');
+    const on = raw && JSON.parse(raw).meta && JSON.parse(raw).meta.updated_at;
+    $('profile-dot').classList.toggle('on', !!on);
+  } catch (e) {}
+}
+document.addEventListener('DOMContentLoaded', refreshProfileDot);
 
 // ===== 步骤1：提交目标，拿 L0 框架 =====
 async function startFramework() {
@@ -177,8 +314,21 @@ async function startFramework() {
 function renderFramework(fw) {
   let html = `<p><b>目标事件：</b>${esc(fw.goal.raw_input)}</p>`;
   const ptLabel = ({when:'何时发生', probability:'达成概率', how:'如何达成', whether:'是否发生'})[fw.goal.problem_type] || '达成概率';
-  html += `<p class="var-meta">问题类型：${ptLabel}（系统对这个问题的理解，若与你的原意不符请重新表述目标）</p>`;
-  if (fw.result_definition) html += `<p class="var-desc"><b>结果定义：</b>${esc(fw.result_definition)}</p>`;
+  html += `<p class="var-meta">问题类型：${ptLabel}（若与你的原意不符请重新表述目标）</p>`;
+  if (fw.result_definition) html += `<p class="var-desc"><b>我们如何定义「达成」：</b>${esc(fw.result_definition)}</p>`;
+  // 转化链（第一性原理拆解：差距→转化→守门人）
+  const tList = fw.transformations || [];
+  if (tList.length) {
+    html += `<p style="margin-top:10px"><span class="badge">转化链</span></p><div class="chain">`;
+    tList.forEach((t, i) => {
+      html += `<div class="chain-node"><div class="chain-name">${i+1}. ${esc(t.name)}</div>` +
+        `<div class="var-meta">守门人：${esc(t.gatekeeper || '自己')}</div>` +
+        (t.gap_desc ? `<div class="var-meta">${esc(short(t.gap_desc, 42))}</div>` : '') +
+        `</div>`;
+      if (i < tList.length - 1) html += `<div class="chain-arrow">→</div>`;
+    });
+    html += `</div>`;
+  }
   // 紧凑变量概览（只列名称+权重，不重复问题——问题在下方答案卡片里）
   const summarize = (title, vars) => {
     if (!vars || !vars.length) return '';
@@ -188,20 +338,38 @@ function renderFramework(fw) {
   html += summarize('系统变量', fw.system_variables);
   $('framework-display').innerHTML = html;
 
-  // 答案卡片：变量名+说明+问题+控件 在同一张卡片
-  let formHtml = '';
+  // 答案卡片：有转化链时按转化分组，否则退回个人/系统分组
+  // DOM 索引必须与 startAnalyze 的 allVars 顺序一致，故用对象→索引映射
   const allVars = (fw.personal_variables||[]).concat(fw.system_variables||[]);
-  const groups = [
-    {label: '个人变量（请如实填写）', vars: fw.personal_variables||[]},
-    {label: '系统/环境变量（可留空，系统会自动估计）', vars: fw.system_variables||[]},
-  ];
-  let idx = 0;
-  groups.forEach(g => {
-    if (!g.vars.length) return;
-    formHtml += `<p style="margin:14px 0 6px"><span class="badge">${esc(g.label)}</span></p>`;
-    g.vars.forEach(v => { formHtml += renderControl(v, idx++); });
-  });
-  // 更新全局索引映射（allVars 顺序 = personal + system，与 idx 递增一致）
+  const vIdx = new Map(allVars.map((v,i)=>[v,i]));
+  let formHtml = '';
+  if (tList.length) {
+    const attached = new Set();
+    tList.forEach((t, ti) => {
+      const vars = allVars.filter(v => v.attach_to === t.name);
+      if (!vars.length) return;
+      vars.forEach(v => attached.add(v));
+      formHtml += `<p class="section-label"><span class="badge">转化 ${ti+1}：${esc(t.name)}</span>` +
+        ` <span class="var-meta">守门人：${esc(t.gatekeeper || '自己')}` +
+        (t.resource_needs ? ` · 需：${esc(short(t.resource_needs, 24))}` : '') + `</span></p>`;
+      vars.forEach(v => { formHtml += renderControl(v, vIdx.get(v)); });
+    });
+    const rest = allVars.filter(v => !attached.has(v));
+    if (rest.length) {
+      formHtml += `<p class="section-label"><span class="badge">其他变量</span></p>`;
+      rest.forEach(v => { formHtml += renderControl(v, vIdx.get(v)); });
+    }
+  } else {
+    const groups = [
+      {label: '个人变量（请如实填写）', vars: fw.personal_variables||[]},
+      {label: '系统/环境变量（可留空，系统会自动估计）', vars: fw.system_variables||[]},
+    ];
+    groups.forEach(g => {
+      if (!g.vars.length) return;
+      formHtml += `<p class="section-label"><span class="badge">${esc(g.label)}</span></p>`;
+      g.vars.forEach(v => { formHtml += renderControl(v, vIdx.get(v)); });
+    });
+  }
   $('answers-form').innerHTML = formHtml;
 }
 
@@ -209,18 +377,23 @@ function formLabel(f) {
   return ({scale:'量表', numeric:'数字', choice:'单选', text:'文本'})[f] || '文本';
 }
 
+function subTypeTag(v) {
+  if (v.var_type !== 'system' || !v.sub_type) return '';
+  return v.sub_type === 'gatekeeper' ? ' · 守门人' : ' · 环境';
+}
+
 function renderControl(v, i) {
   // environment 变量：双值——用户感知（可选）+ 系统估计，对比差异
   if (v.collection_method === 'environment') {
     return `<div class="answer-block env-dual">
-      <label>${esc(v.name)} <span class="var-meta">[${v.var_type} · 环境双值]</span></label>
+      <label>${esc(v.name)} <span class="var-meta">[${v.var_type}${subTypeTag(v)} · 环境双值]</span></label>
       <div class="var-q">${esc(v.question)}</div>
       <textarea id="ans-${i}" placeholder="你对这一环境的感知（可选，留空则仅用系统估计）"></textarea>
       <div class="env-hint">⚙ 你填的是「主观感知」，系统会另做「客观估计」并对比差异（差异=环境认知偏差）</div>
     </div>`;
   }
   const form = v.collection_form || 'text';
-  const meta = `${v.var_type} · ${formLabel(form)}`;
+  const meta = `${v.var_type}${subTypeTag(v)} · ${formLabel(form)}`;
   const desc = v.description ? `<div class="var-desc">${esc(v.description)}</div>` : '';
   const q = `<div class="var-q">${esc(v.question)}</div>`;
   if (form === 'scale') {
@@ -341,13 +514,53 @@ function handleSSE(block) {
   else if (layer === 'L5') { renderL5(data); }
 }
 
-function card(title, inner) {
-  const el = document.createElement('div');
-  el.className = 'card fade-in';
-  el.innerHTML = `<div class="layer-title">${esc(title)}</div>${inner}`;
+// ===== 折叠层卡片：一行摘要 + 展开细节 =====
+function layerCard(title, summary, inner) {
+  const el = document.createElement('details');
+  el.className = 'layer-card fade-in';
+  el.innerHTML = `<summary><span class="summary-name">${esc(title)}</span><span class="summary-line">${summary}</span></summary><div class="layer-body">${inner}</div>`;
   $('results').appendChild(el);
-  el.scrollIntoView({behavior:'smooth'});
   return el;
+}
+
+// ===== 预测快照卡（首屏答案，插入结果区顶部） =====
+function renderSnapshot(p, goal) {
+  const b = p.baseline;
+  const isWhen = !!(b.time_range);
+  const sim = p.simulation && p.simulation.total_runs > 0 ? p.simulation : null;
+  let headline, sub;
+  if (isWhen) {
+    headline = esc(b.time_range);
+    sub = `辅助概率 ${pct(b.probability)} · ${esc(b.probability_label)}`;
+  } else {
+    headline = pct(b.probability);
+    sub = `${esc(b.probability_label)}`;
+  }
+  const badges = [
+    `<span class="badge conf">置信度：${esc(p.confidence)}</span>`,
+    sim ? `<span class="badge sim">基于 ${sim.total_runs} 次蒙特卡洛仿真接地</span>` : '',
+  ].filter(Boolean).join('');
+  // 干预与瓶颈 chips
+  const chips = [];
+  (p.interventions||[]).slice(0, 2).forEach(s => {
+    const delta = (s.probability - b.probability) * 100;
+    if (delta > 0) chips.push(`<span class="chip">干预「${esc(s.name)}」+${delta.toFixed(0)}%</span>`);
+  });
+  if (sim && sim.key_blockers && sim.key_blockers.length) {
+    chips.push(`<span class="chip warn">最大瓶颈：${esc(sim.key_blockers[0][0])}</span>`);
+  }
+  const el = document.createElement('div');
+  el.className = 'snapshot fade-in';
+  el.innerHTML = `
+    <div class="goal-line">🎯 ${esc(goal)}</div>
+    <div class="big ${isWhen ? 'time' : ''}">${headline}</div>
+    <div class="sub-label">${sub}</div>
+    <div class="badges">${badges}</div>
+    <div class="conclusion">${esc(short(b.reasoning, 120))}</div>
+    ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
+  `;
+  $('results').insertBefore(el, $('results').firstChild);
+  el.scrollIntoView({behavior:'smooth'});
 }
 
 // ===== 各层渲染 =====
@@ -366,7 +579,9 @@ function renderL1(data) {
       html += `</div>`;
     });
   } else { html = '<p class="var-desc">未捕捉到明显隐性信号</p>'; }
-  card(data.title, html);
+  const n = (m.implicit_signals||[]).length;
+  const firstSig = n ? short(m.implicit_signals[0].description, 40) : '无明显信号';
+  layerCard('L1 信息采集', `${n} 个隐性信号 · ${esc(firstSig)}`, html);
 }
 
 function renderL2(data) {
@@ -380,7 +595,7 @@ function renderL2(data) {
       <div class="var-desc">差距：${esc(s.gap)} · ${esc(s.trend)}</div>
     </div></div>`;
   });
-  card(data.title, html);
+  layerCard('L2 现状描述', esc(short(d.overall_status, 50)), html);
 }
 
 function renderL3(data) {
@@ -402,7 +617,9 @@ function renderL3(data) {
   }
   if (e.interaction_effects) html += `<p class="var-desc" style="margin-top:8px"><b>交互作用：</b>${esc(e.interaction_effects)}</p>`;
   if (e.reasoning) html += `<p class="var-desc" style="margin-top:6px">${esc(e.reasoning)}</p>`;
-  card(data.title, html);
+  const topLv = (e.leverage_variables||[])[0];
+  const summary = `个人 ${pct(e.personal_weight)} / 系统 ${pct(e.system_weight)}${topLv ? ' · 杠杆：' + esc(topLv.variable_name) : ''}`;
+  layerCard('L3 因果归因', summary, html);
 }
 
 function renderL4(data) {
@@ -411,6 +628,9 @@ function renderL4(data) {
   if (window.PRISE && window.PRISE.profile) {
     try { window.PRISE.profile.recordPrediction(window._fw ? window._fw.goal.raw_input : '', window._fw ? window._fw.goal.problem_type : '', p); } catch (e) { console.error('pred record failed:', e); }
   }
+  // 快照卡插入结果区顶部
+  renderSnapshot(p, window._fw ? window._fw.goal.raw_input : '');
+
   let html = '';
   const b = p.baseline;
   html += `<p><span class="badge">基线预测（保持现状）</span></p>`;
@@ -471,7 +691,7 @@ function renderL4(data) {
     html += `<div class="var-desc" style="margin-top:6px">${esc(s.method_note || '')}</div></div>`;
   }
   if (p.reasoning) html += `<p class="var-desc">${esc(p.reasoning)}</p>`;
-  card(data.title, html);
+  layerCard('L4 趋势预测', `基线 ${pct(b.probability)}${p.interventions&&p.interventions.length ? ` · 干预最高 +${Math.round((Math.max(...p.interventions.map(x=>x.probability)) - b.probability)*100)}%` : ''}`, html);
 }
 
 function renderL5(data) {
@@ -485,14 +705,24 @@ function renderL5(data) {
       <ol>${(c.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div>`;
   });
   if (a.disclaimer) html += `<div class="disclaimer">${esc(a.disclaimer)}</div>`;
-  card(data.title, html);
+  const first = (a.action_cards||[])[0];
+  layerCard('L5 行动建议', first ? `首推：${esc(first.title)}（预期 ${esc(first.expected_probability_lift)}）` : esc(short(a.summary, 40)), html);
+  // L5 到达后自动展开行动建议（用户最关心的落地内容）
+  const last = $('results').querySelector('details.layer-card:last-of-type');
+  if (last) last.open = true;
 }
 
 // ===== 工具 =====
 function esc(s) { return (s==null?'':String(s)).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function pct(n) { return (n==null?'—':Math.round(n*100)+'%'); }
+function short(s, n) { s = String(s||''); return s.length > n ? s.slice(0, n) + '…' : s; }
 function setStatus(t) { $('status-text').textContent = t; }
-function appendError(m) { card('错误', `<p class="gap-不足">${esc(m)}</p>`); }
+function appendError(m) {
+  const el = document.createElement('div');
+  el.className = 'card fade-in';
+  el.innerHTML = `<div class="layer-title">错误</div><p class="gap-不足">${esc(m)}</p>`;
+  $('results').appendChild(el);
+}
 function resetAll() {
   $('goal-input').value=''; $('framework-display').innerHTML=''; $('answers-form').innerHTML='';
   $('results').innerHTML=''; $('step-answers').classList.add('hidden');
