@@ -16,12 +16,14 @@ from typing import Callable
 
 from prise.llm.client import LLMClient
 from prise.models.schemas import (
+    EnvironmentAssessment,
     ExplicitAnswer,
     Goal,
     InfoMatrix,
     ImplicitSignal,
     VariableFramework,
 )
+from prise.search import SearchClient
 
 IMPLICIT_SYSTEM_PROMPT = """你是 PR.I.S.E. 系统的 L1 隐性信号分析模块。
 你将看到用户对一系列问题的回答。你的任务：从这些回答中提取用户没有直接表达、但隐含在言语中的信号。
@@ -51,18 +53,28 @@ IMPLICIT_SYSTEM_PROMPT = """你是 PR.I.S.E. 系统的 L1 隐性信号分析模�
 只输出 JSON，不要额外文字。"""
 
 
-ENV_ESTIMATE_PROMPT = """你是 PR.I.S.E. 系统的环境信息估计模块。
-任务：对用户无法可靠回答的环境/系统变量，基于你的知识给出估计。这些变量（市场供需、竞争强度、政策、行业景气等）用户通常不清楚或会失真，由你估计更可靠。
+ENV_ESTIMATE_PROMPT = """你是 PR.I.S.E. 系统的环境判定模块（通道 C）。
+任务：对环境/系统变量（市场供需、竞争强度、政策、行业景气等）做综合判定。
+你最多会拿到三类信息源，按可信度排序：
+1. 实时检索（若有）：联网搜索到的当前公共信息——最接近「现在」，优先采信；
+2. 用户观测（若有）：用户身处环境的直接观察（看到的岗位数、身边人去向等）——
+   新鲜但经主观过滤（样本小、可能带情绪），采信时打折扣；
+3. 你的训练知识（常识基线）：可能过时，仅作兜底与交叉验证，并如实标注时效局限。
 
-诚实原则：
-- 基于你的训练知识估计，这是「系统估计」而非实时数据，须如实标注。
-- 不确定时给出区间或档位（如「中等偏紧」），不要编造精确数字。
-- 给出估计依据（基于什么常识/趋势）。
+综合原则：
+- 源之间冲突时，明确说明冲突、给出你更信任谁及理由，不硬凑一致。
+- 某源缺席就标注缺席，不虚构该源的内容（如没有检索结果就写「检索未覆盖」）。
+- 不编造精确数字；不确定给区间或档位（如「中等偏紧」）。
+- 分源留痕：llm_commonsense 只写你仅凭训练知识（不借助前两源）会下的判断，
+  estimate 写三源综合后的最终判定——两者可能不同，不同恰说明时效信息起了作用。
+- env_bias 量化：该环境变量对目标达成的综合偏向度，-1（非常不利，如市场急剧收缩）
+  到 +1（非常有利，如政策强风口），0 为中性。必须与 estimate 文字结论方向一致。
+- confidence：源多且相互印证→高；仅单一源或源间冲突→低/中。
 
 输出 JSON：
 {
   "estimates": [
-    {"variable_name":"变量名","question":"估计方向","estimate":"估计值（如「中等偏紧」「竞争激烈」）","basis":"估计依据"}
+    {"variable_name":"变量名","question":"估计方向","llm_commonsense":"仅凭训练知识的判断","estimate":"三源综合判定（档位或区间）","env_bias":0.0,"confidence":"低/中/高","basis":"综合依据（注明各源分别说了什么、冲突如何处理、env_bias 为何是这个值）"}
   ]
 }
 只输出 JSON，不要额外文字。"""
@@ -143,23 +155,28 @@ class InfoCollector:
         signals_raw = data.get("signals", [])
         return [ImplicitSignal.model_validate(s) for s in signals_raw]
 
-    # 通道C：环境系统自填 ------------------------------------------------
+    # 通道C：环境综合判定（用户观测 + 实时检索 + 常识基线）---------------
     def estimate_environment(
         self,
         framework: VariableFramework,
         explicit_answers: list[ExplicitAnswer],
+        env_observations: dict[str, str] | None = None,
     ) -> list[ExplicitAnswer]:
-        """对 environment 变量由系统估计（不问用户）。
+        """对 environment 变量做三源综合判定（结构化回答形式）。
 
-        理论基础：环境数据不应依赖用户自报（用户通常不了解且不可靠），
-        由 LLM 基于常识 + 已知信息估计，标注系统来源、非实时。
+        理论基础：环境数据不应单独依赖用户自报（样本小、有偏差），
+        也不应单独依赖 LLM 常识（时效性盲区）——三源交叉综合，
+        输出带 env_bias 的量化判定，供仿真器环境接地。
         """
-        raw = self.estimate_environment_raw(framework, explicit_answers)
+        raw = self.estimate_environment_raw(framework, explicit_answers, env_observations)
         return [
             ExplicitAnswer(
-                variable_name=e["variable_name"],
-                question=e.get("question", ""),
-                answer=f"（系统估计·非实时）{e['estimate']}",
+                variable_name=e.variable_name,
+                question=e.question,
+                answer=(
+                    f"（系统判定·{e.confidence}置信·环境偏向"
+                    f"{e.env_bias:+.1f}）{e.estimate}"
+                ),
             )
             for e in raw
         ]
@@ -168,8 +185,17 @@ class InfoCollector:
         self,
         framework: VariableFramework,
         explicit_answers: list[ExplicitAnswer],
-    ) -> list[dict]:
-        """环境变量系统估计，返回原始结构（含 estimate/basis），供双值对比使用。"""
+        env_observations: dict[str, str] | None = None,
+    ) -> list[EnvironmentAssessment]:
+        """环境变量三源综合判定，返回 EnvironmentAssessment 列表。
+
+        信息源：
+          1. 实时检索：SearchClient（Tavily/博查），每个环境变量一次独立检索；
+          2. 用户观测：env_observations（结构化控件采集，可空）；
+          3. LLM 常识：由判定 prompt 综合时兜底（llm_commonsense 分源留痕）。
+        无搜索 Key / 检索失败时自动退化为二源，不阻塞。
+        """
+        env_observations = env_observations or {}
         env_vars = [
             v for v in framework.all_variables
             if v.collection_method == "environment"
@@ -178,10 +204,48 @@ class InfoCollector:
             return []
         if self.llm.is_dry_run:
             return [
-                {"variable_name": v.name, "question": v.question,
-                 "estimate": "中等", "basis": "（dry-run）示例估计"}
+                EnvironmentAssessment(
+                    variable_name=v.name,
+                    question=v.question,
+                    user_observation=env_observations.get(v.name, ""),
+                    estimate="中等",
+                    env_bias=0.0,
+                    confidence="低",
+                    basis="（dry-run）示例判定（无检索、无观测）",
+                )
                 for v in env_vars
             ]
+
+        # 源1：实时检索（每变量一次，上限 5 个控制时延）
+        searcher = SearchClient()
+        search_results: dict[str, list[dict]] = {}
+        if searcher.enabled:
+            for v in env_vars[:5]:
+                query = f"{framework.goal.raw_input} {v.name}".strip()
+                results = searcher.search(query)
+                if results:
+                    search_results[v.name] = results
+
+        # 源2：用户观测
+        obs_lines = []
+        for v in env_vars:
+            obs = env_observations.get(v.name, "").strip()
+            if obs:
+                obs_lines.append(f"- {v.name}：{obs}")
+        obs_text = "\n".join(obs_lines) if obs_lines else "（用户未提供观测）"
+
+        # 源1 检索结果文本化
+        if search_results:
+            search_text = "\n".join(
+                f"### {name} 的实时检索结果：\n"
+                + "\n".join(
+                    f"- [{r.get('title', '')}] {r.get('snippet', '')}"
+                    for r in results
+                )
+                for name, results in search_results.items()
+            )
+        else:
+            search_text = "（实时检索未配置或无结果——判定退化为用户观测+常识基线）"
 
         context = (
             f"目标：{framework.goal.raw_input}\n"
@@ -196,17 +260,53 @@ class InfoCollector:
         )
         messages = [
             {"role": "system", "content": ENV_ESTIMATE_PROMPT},
-            {"role": "user", "content": f"【已知上下文】\n{context}\n\n【需要估计的环境变量】\n{var_list}"},
+            {
+                "role": "user",
+                "content": (
+                    f"【已知上下文】\n{context}\n\n"
+                    f"【需要判定的环境变量】\n{var_list}\n\n"
+                    f"【源2：用户观测】\n{obs_text}\n\n"
+                    f"【源1：实时检索】\n{search_text}"
+                ),
+            },
         ]
-        data = self.llm.chat_json(messages, temperature=0.3, max_tokens=1500)
-        return data.get("estimates", [])
+        data = self.llm.chat_json(messages, temperature=0.3, max_tokens=2000)
+        estimates = data.get("estimates", [])
+
+        # 组装 EnvironmentAssessment：代码填 user_observation/web_search_summary（已知事实），
+        # LLM 填 llm_commonsense/estimate/env_bias/basis（判定结果）
+        assessments: list[EnvironmentAssessment] = []
+        for e in estimates:
+            name = str(e.get("variable_name", "")).strip()
+            try:
+                bias = max(-1.0, min(1.0, float(e.get("env_bias", 0.0) or 0.0)))
+            except (TypeError, ValueError):
+                bias = 0.0
+            results = search_results.get(name, [])
+            search_summary = "；".join(
+                f"{r.get('title', '')}：{r.get('snippet', '')}" for r in results[:3]
+            )
+            assessments.append(
+                EnvironmentAssessment(
+                    variable_name=name,
+                    question=e.get("question", ""),
+                    user_observation=env_observations.get(name, ""),
+                    web_search_summary=search_summary,
+                    llm_commonsense=e.get("llm_commonsense", ""),
+                    estimate=e.get("estimate", ""),
+                    env_bias=bias,
+                    confidence=e.get("confidence", "中"),
+                    basis=e.get("basis", ""),
+                )
+            )
+        return assessments
 
     # 通道D：环境认知偏差检测（用户感知 vs 系统估计）----------------------
     def detect_env_bias(
         self,
         framework: VariableFramework,
         env_perceptions: dict[str, str],
-        env_estimates_raw: list[dict],
+        env_estimates_raw: list[EnvironmentAssessment],
     ) -> list[ImplicitSignal]:
         """对比用户对环境的主观感知与系统客观估计，生成环境认知偏差信号。
 
@@ -216,7 +316,7 @@ class InfoCollector:
         """
         if not env_perceptions or not env_estimates_raw:
             return []
-        est_map = {e.get("variable_name", ""): e.get("estimate", "") for e in env_estimates_raw}
+        est_map = {e.variable_name: e.estimate for e in env_estimates_raw}
         pairs = []
         for var_name, perception in env_perceptions.items():
             est = est_map.get(var_name, "")
@@ -269,10 +369,18 @@ class InfoCollector:
         framework: VariableFramework,
         answer_fn: Callable[[str], str],
     ) -> InfoMatrix:
-        """执行双通道采集，返回完整信息矩阵。"""
+        """执行双通道采集，返回完整信息矩阵（含环境判定）。"""
         goal: Goal = framework.goal
         explicit = self.collect_explicit(framework, answer_fn)
-        env_estimates = self.estimate_environment(framework, explicit)
+        env_assessments = self.estimate_environment_raw(framework, explicit)
+        env_estimates = [
+            ExplicitAnswer(
+                variable_name=e.variable_name,
+                question=e.question,
+                answer=f"（系统判定·{e.confidence}置信）{e.estimate}",
+            )
+            for e in env_assessments
+        ]
         all_explicit = explicit + env_estimates
         implicit = self.analyze_implicit(framework, all_explicit)
         return InfoMatrix(
@@ -280,6 +388,7 @@ class InfoCollector:
             framework=framework,
             explicit_answers=all_explicit,
             implicit_signals=implicit,
+            env_assessments=env_assessments,
         )
 
     # ------------------------------------------------------------------

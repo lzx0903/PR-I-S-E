@@ -91,6 +91,10 @@ class SimulationRunResult(BaseModel):
     final_progress: float = 0.0
     key_blocker: str = ""
     event_log: list[str] = Field(default_factory=list)
+    env_state_counts: dict[str, int] = Field(
+        default_factory=dict,
+        description="本次 run 环境状态步数统计 {'顺风':n,'平稳':n,'逆风':n}",
+    )
 
 
 class MonteCarloResult(BaseModel):
@@ -107,7 +111,13 @@ class MonteCarloResult(BaseModel):
         default_factory=list, description="[(阻断原因, 出现次数)] 按频次降序"
     )
     mean_final_progress: float = 0.0
+    env_state_ratio: dict[str, float] = Field(
+        default_factory=dict,
+        description="环境演化统计：各状态步数占比（顺风/平稳/逆风），"
+        "来自马尔可夫状态机的轨迹汇总",
+    )
     method_note: str = Field(
-        "蒙特卡洛多智能体仿真（规则引擎驱动，借鉴 MiroFish 仿真即推理范式）",
+        "蒙特卡洛多智能体仿真（规则引擎驱动，借鉴 MiroFish 仿真即推理范式；"
+        "环境为内生马尔可夫演化，初始条件来自通道 C 三源综合判定）",
         description="方法说明，诚实标注",
     )

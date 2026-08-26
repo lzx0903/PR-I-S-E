@@ -147,16 +147,47 @@ class ImplicitSignal(BaseModel):
     )
 
 
+class EnvironmentAssessment(BaseModel):
+    """单个环境变量的综合判定。
+
+    三源（用户观测 + 实时检索 + LLM 常识）综合后，
+    LLM 输出该环境变量对目标达成的偏向度 env_bias（-1 到 +1），
+    -1=严峻/不利，0=中性，+1=有利/顺遂。
+    env_bias 直接传入仿真器，偏移运气分布——
+    使预测对环境有记忆，而非纯随机。
+    """
+
+    variable_name: str = Field(..., description="环境变量名")
+    question: str = Field("", description="估计方向（来自 L0 变量定义）")
+    user_observation: str = Field("", description="用户结构化观测（空=未提供）")
+    web_search_summary: str = Field("", description="实时检索摘要（空=未配置/无结果）")
+    llm_commonsense: str = Field("", description="LLM 常识估计（仅训练知识，不含前两源）")
+    estimate: str = Field("", description="三源综合判定结论（档位或区间）")
+    env_bias: float = Field(
+        0.0, ge=-1.0, le=1.0,
+        description="综合偏向度 -1~+1，正=有利，负=不利，0=中性",
+    )
+    confidence: Literal["低", "中", "高"] = Field(
+        "中", description="判定置信度（源多且一致则高）"
+    )
+    basis: str = Field("", description="env_bias 综合依据说明")
+
+
 class InfoMatrix(BaseModel):
-    """L1 输出：完整信息矩阵 = 显性回答 + 隐性信号。
+    """L1 输出：完整信息矩阵 = 显性回答 + 隐性信号 + 环境判定。
 
     理论基础：生态瞬时评估 (EMA)——在自然语境中采集信息，而非一次性问卷。
+    环境判定三源综合借鉴多源信息融合原则，避免单一源（尤其 LLM 常识）的时效性盲区。
     """
 
     goal: Goal
     framework: VariableFramework
     explicit_answers: list[ExplicitAnswer] = Field(default_factory=list)
     implicit_signals: list[ImplicitSignal] = Field(default_factory=list)
+    env_assessments: list[EnvironmentAssessment] = Field(
+        default_factory=list,
+        description="环境变量综合判定（三源 → env_bias），供仿真器接地",
+    )
 
 
 # ===== L2：描述层输出 =====
@@ -318,6 +349,16 @@ class SimulationSummary(BaseModel):
     achieved_count: int = Field(0, description="达成目标的次数")
     probability: float = Field(
         0.0, ge=0, le=1, description="达成概率 = achieved/total"
+    )
+    env_bias: float = Field(
+        0.0, ge=-1.0, le=1.0,
+        description="本次仿真使用的环境判定（-1~+1，来自通道 C 三源综合），"
+        "作为环境演化的初始条件——结果可追溯",
+    )
+    env_state_ratio: dict[str, float] = Field(
+        default_factory=dict,
+        description="环境演化统计：顺风/平稳/逆风各状态步数占比，"
+        "来自马尔可夫状态机的轨迹汇总——回答「目标窗口期环境如何发展」",
     )
     time_distribution: dict[str, int] = Field(
         default_factory=dict,

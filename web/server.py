@@ -257,22 +257,28 @@ async def analyze(req: AnalyzeRequest):
                     )
                 )
 
-        # environment 变量：系统估计（原始结构，供偏差检测）
-        env_estimates_raw = collector.estimate_environment_raw(fw, user_explicit)
-        est_map = {e.get("variable_name", ""): e for e in env_estimates_raw}
-        # environment 双值：有用户感知则合并标注，否则仅系统估计
+        # environment 变量：三源综合判定（用户观测 + 实时检索 + 常识基线）
+        # 用户在前端填的感知文本同时作为「观测源」喂给判定（打折扣采信）
+        env_assessments = collector.estimate_environment_raw(
+            fw, user_explicit, env_observations=env_perceptions
+        )
+        est_map = {e.variable_name: e for e in env_assessments}
+        # environment 双值：有用户感知则合并标注，否则仅系统判定
         env_dual: list[ExplicitAnswer] = []
         for v in fw.all_variables:
             if v.collection_method != "environment":
                 continue
             est = est_map.get(v.name)
             perc = env_perceptions.get(v.name)
-            if perc and est:
-                answer = f"用户感知：{perc} | 系统估计（非实时）：{est.get('estimate', '')}"
-            elif est:
-                answer = f"（系统估计·非实时）{est.get('estimate', '')}"
-            else:
+            if not est:
                 continue
+            est_text = (
+                f"系统判定（{est.confidence}置信·env_bias{est.env_bias:+.1f}）：{est.estimate}"
+            )
+            if perc:
+                answer = f"用户感知：{perc} | {est_text}"
+            else:
+                answer = f"（{est_text}）"
             env_dual.append(
                 ExplicitAnswer(variable_name=v.name, question=v.question, answer=answer)
             )
@@ -280,7 +286,7 @@ async def analyze(req: AnalyzeRequest):
 
         # L1 隐性信号（通道B，含自报矛盾检测）+ 环境认知偏差信号（通道D）
         implicit = collector.analyze_implicit(fw, all_explicit)
-        env_bias_signals = collector.detect_env_bias(fw, env_perceptions, env_estimates_raw)
+        env_bias_signals = collector.detect_env_bias(fw, env_perceptions, env_assessments)
         implicit = implicit + env_bias_signals
 
         matrix = InfoMatrix(
@@ -288,6 +294,7 @@ async def analyze(req: AnalyzeRequest):
             framework=fw,
             explicit_answers=all_explicit,
             implicit_signals=implicit,
+            env_assessments=env_assessments,
         )
         yield _sse("layer", "L1", {
             "title": "L1 信息采集 —— 隐性信号（通道B）",

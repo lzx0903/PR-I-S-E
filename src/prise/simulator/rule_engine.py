@@ -23,7 +23,12 @@ from prise.simulator.models import AgentPersona, AgentState
 Action = Literal["advance", "hold", "retreat", "support", "obstruct", "neutral"]
 
 
-def decide_self(persona: AgentPersona, state: AgentState, rng: random.Random):
+def decide_self(
+    persona: AgentPersona,
+    state: AgentState,
+    rng: random.Random,
+    env_level: float = 0.0,
+):
     """用户自己 Persona 决策：基于大五计算推进力 vs 阻力。
 
     返回 (action, progress_delta, fatigue_delta, log)
@@ -31,6 +36,10 @@ def decide_self(persona: AgentPersona, state: AgentState, rng: random.Random):
     参数标定：中值人格（全 50）每步净推进≈5.0，30 步可累积≈150，
     足以越过 100 达成线，保证「正常人格+无外部阻力」基线达成率合理。
     偏离中值的人格差异通过 C/E/O/N 系数叠加。
+
+    env_level（当前环境水平，-1~+1，由 EnvironmentStateMachine 演化给出）
+    平移运气分布：顺风（+）好运概率增大、逆风（-）反之——
+    用户的好运厄运跟随环境演化，而非固定参数。
     """
     bf = persona.big_five or _default_bf()
     # base drive：保证中值人格也能稳定推进（否则永远卡在 0）
@@ -41,8 +50,8 @@ def decide_self(persona: AgentPersona, state: AgentState, rng: random.Random):
     anxiety = (bf.N - 50) * 0.05
     # 疲劳惩罚：累积越多越拖累，但加 cap 防止焦虑螺旋无限累积
     fatigue_penalty = min(state.fatigue, 8.0) * 0.1
-    # 运气扰动
-    luck = rng.uniform(-2.5, 2.5)
+    # 运气扰动：随当前环境水平平移（顺风步 +1.5，逆风步 -1.5）
+    luck = rng.uniform(-2.5, 2.5) + env_level * 1.5
     net = drive - anxiety - fatigue_penalty + luck
 
     if net > 1.0:
@@ -90,17 +99,105 @@ def decide_stakeholder(persona: AgentPersona, rng: random.Random):
     return action, delta, 0.1, log
 
 
-def random_event(rng: random.Random):
-    """环境随机事件（市场/政策/运气）。
+class EnvironmentStateMachine:
+    """环境演化状态机：仿真世界内生的环境子系统（马尔可夫三态）。
 
-    返回 (delta, description)
+    环境不是静态参数，而是有初始条件、有演化规律、有路径依赖的动态系统：
+      - 初始条件：通道 C 的 env_bias（三源综合判定）抽样初始状态
+        ——「把初始环境交给仿真器」；
+      - 惯性：状态保持率 ~0.75，景气/低迷倾向持续（真实环境的持续期特征，
+        几何分布），而不是每步独立抽签大起大落；
+      - 演化：状态按转移概率游走，一次 run 内环境可由顺转逆（路径依赖），
+        bias 决定转移倾向——顺风环境 bias 正则顺风更持久、逆风更易缓解；
+      - 事件：每步按当前状态抽样利好/利空（顺风期利好 35% vs 利空 5%），
+        事件幅度随状态强弱变化。
+
+    完全规则驱动，不调 LLM：蒙特卡洛 N 次跑得起，转移参数可标定可解释，
+    事件日志可追溯环境轨迹（如「平稳→顺风→顺风→逆风」）。
     """
-    r = rng.random()
-    if r < 0.15:  # 15% 正面
-        return rng.uniform(1.0, 3.0), "环境利好（市场回暖/机会增多）"
-    if r < 0.30:  # 15% 负面
-        return rng.uniform(-3.0, -1.0), "环境利空（竞争加剧/政策收紧）"
-    return 0.0, "环境平稳"
+
+    TAILWIND = "顺风"
+    NEUTRAL = "平稳"
+    HEADWIND = "逆风"
+    _LEVEL = {TAILWIND: 1.0, NEUTRAL: 0.0, HEADWIND: -1.0}
+
+    def __init__(self, env_bias: float, rng: random.Random):
+        """初始状态由 env_bias 抽样：bias=+1 → 60% 起手顺风，bias=-1 镜像。"""
+        b = max(-1.0, min(1.0, env_bias))
+        self.env_bias = b
+        p_tail = max(0.0, min(0.9, 0.25 + 0.35 * b))
+        p_head = max(0.0, min(0.9, 0.25 - 0.35 * b))
+        r = rng.random()
+        if r < p_tail:
+            self.state = self.TAILWIND
+        elif r < p_tail + p_head:
+            self.state = self.HEADWIND
+        else:
+            self.state = self.NEUTRAL
+
+    @property
+    def level(self) -> float:
+        """当前环境数值水平（+1/0/-1），供 self 运气平移。"""
+        return self._LEVEL[self.state]
+
+    def step(self, rng: random.Random) -> tuple[float, str]:
+        """演化一步并抽样环境事件。返回 (delta, description)。"""
+        self._transition(rng)
+        return self._sample_event(rng)
+
+    def _transition(self, rng: random.Random) -> None:
+        """状态转移：惯性为主，env_bias 调节保持强度与转向倾向。"""
+        b = self.env_bias
+        if self.state == self.TAILWIND:
+            stay = max(0.5, min(0.9, 0.75 + 0.10 * b))   # 顺风环境 bias 正更持久
+            to_head = max(0.02, 0.06 - 0.04 * b)          # 直接转逆风=急剧恶化，小概率
+            r = rng.random()
+            if r < stay:
+                pass
+            elif r < stay + to_head:
+                self.state = self.HEADWIND
+            else:
+                self.state = self.NEUTRAL
+        elif self.state == self.HEADWIND:
+            stay = max(0.5, min(0.9, 0.75 - 0.10 * b))   # bias 正则逆风更易缓解
+            to_tail = max(0.02, 0.06 + 0.04 * b)          # 直接转顺风=急剧好转，小概率
+            r = rng.random()
+            if r < stay:
+                pass
+            elif r < stay + to_tail:
+                self.state = self.TAILWIND
+            else:
+                self.state = self.NEUTRAL
+        else:  # NEUTRAL
+            stay = 0.70
+            to_tail = max(0.02, 0.15 + 0.08 * b)
+            to_head = max(0.02, 0.15 - 0.08 * b)
+            r = rng.random()
+            if r < stay:
+                pass
+            elif r < stay + to_tail:
+                self.state = self.TAILWIND
+            else:
+                self.state = self.HEADWIND
+
+    def _sample_event(self, rng: random.Random) -> tuple[float, str]:
+        """按当前状态抽样事件：顺风利好多且强，逆风利空多且强。"""
+        if self.state == self.TAILWIND:
+            if rng.random() < 0.35:
+                return rng.uniform(1.5, 3.5), "环境利好（顺风期：机会增多）"
+            if rng.random() < 0.05:
+                return -rng.uniform(1.0, 2.0), "环境利空（顺风期的小波折）"
+        elif self.state == self.HEADWIND:
+            if rng.random() < 0.05:
+                return rng.uniform(1.0, 2.0), "环境利好（逆风期的喘息）"
+            if rng.random() < 0.35:
+                return -rng.uniform(1.5, 3.5), "环境利空（逆风期：竞争加剧/政策收紧）"
+        else:
+            if rng.random() < 0.15:
+                return rng.uniform(1.0, 3.0), "环境利好（偶发机会）"
+            if rng.random() < 0.15:
+                return -rng.uniform(1.0, 3.0), "环境利空（偶发阻力）"
+        return 0.0, "环境平稳"
 
 
 def _default_bf():

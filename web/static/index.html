@@ -383,13 +383,13 @@ function subTypeTag(v) {
 }
 
 function renderControl(v, i) {
-  // environment 变量：双值——用户感知（可选）+ 系统估计，对比差异
+  // environment 变量：三源综合——用户观测（可选）+ 实时检索 + 常识基线 → env_bias
   if (v.collection_method === 'environment') {
     return `<div class="answer-block env-dual">
-      <label>${esc(v.name)} <span class="var-meta">[${v.var_type}${subTypeTag(v)} · 环境双值]</span></label>
+      <label>${esc(v.name)} <span class="var-meta">[${v.var_type}${subTypeTag(v)} · 环境判定]</span></label>
       <div class="var-q">${esc(v.question)}</div>
-      <textarea id="ans-${i}" placeholder="你对这一环境的感知（可选，留空则仅用系统估计）"></textarea>
-      <div class="env-hint">⚙ 你填的是「主观感知」，系统会另做「客观估计」并对比差异（差异=环境认知偏差）</div>
+      <textarea id="ans-${i}" placeholder="你观察到的现象（如：招聘平台上该岗位数量变化、身边竞争者密度、近期政策动向）。留空则系统仅用实时检索+常识基线判定"></textarea>
+      <div class="env-hint">⚙ 你填的观测会作为判定源之一（打折扣采信）；系统另做实时检索+常识综合判定，输出环境偏向 env_bias（-1 严峻 ~ +1 有利），并直接偏移仿真的运气分布。感知与判定差异大时，会提示环境认知偏差</div>
     </div>`;
   }
   const form = v.collection_form || 'text';
@@ -571,6 +571,27 @@ function renderL1(data) {
     try { window.PRISE.profile.recordObservation(m.goal.raw_input, m.implicit_signals, m.explicit_answers); } catch (e) { console.error('obs record failed:', e); }
   }
   let html = '';
+  // 环境综合判定（通道 C）：三源 → env_bias，先于隐性信号展示
+  if (m.env_assessments && m.env_assessments.length) {
+    html += '<p style="margin:0 0 8px"><span class="badge">环境综合判定（通道 C）</span></p>';
+    m.env_assessments.forEach(e => {
+      const b = +e.env_bias || 0;
+      const dir = b > 0.05 ? '顺风' : b < -0.05 ? '逆风' : '中性';
+      const srcs = [
+        e.user_observation ? '用户观测' : '',
+        e.web_search_summary ? '实时检索' : '',
+        '常识基线',
+      ].filter(Boolean).join(' + ');
+      html += `<div class="snap"><div style="flex:1">
+        <b>${esc(e.variable_name)}</b>
+        <span class="var-meta"> [${dir} ${b>=0?'+':''}${b.toFixed(2)} · ${esc(e.confidence)}置信 · ${esc(srcs)}]</span>
+        <div class="var-desc">${esc(e.estimate)}</div>`;
+      if (e.user_observation) html += `<div class="var-meta">你的观测：${esc(short(e.user_observation, 60))}</div>`;
+      if (e.basis) html += `<div class="var-meta">依据：${esc(short(e.basis, 80))}</div>`;
+      html += `</div></div>`;
+    });
+    html += '<p style="margin:10px 0 8px"><span class="badge">隐性信号（通道 B）</span></p>';
+  }
   if (m.implicit_signals && m.implicit_signals.length) {
     m.implicit_signals.forEach(s => {
       html += `<div class="signal"><span class="sig-type">[${s.signal_type}]</span> ${esc(s.description)}`;
@@ -578,7 +599,7 @@ function renderL1(data) {
       if (s.related_variable) html += `<span class="var-meta">关联：${esc(s.related_variable)}</span>`;
       html += `</div>`;
     });
-  } else { html = '<p class="var-desc">未捕捉到明显隐性信号</p>'; }
+  } else { html += '<p class="var-desc">未捕捉到明显隐性信号</p>'; }
   const n = (m.implicit_signals||[]).length;
   const firstSig = n ? short(m.implicit_signals[0].description, 40) : '无明显信号';
   layerCard('L1 信息采集', `${n} 个隐性信号 · ${esc(firstSig)}`, html);
@@ -670,6 +691,17 @@ function renderL4(data) {
     html += `<p style="margin-top:12px"><span class="badge">蒙特卡洛仿真（概率接地）</span></p>`;
     html += `<div class="scenario" style="border-left:3px solid var(--green)">`;
     html += `<div class="prob" style="color:var(--green)">${pct(s.probability)} <span class="var-meta" style="font-size:13px">仿真达成率（${s.achieved_count}/${s.total_runs} 次）</span></div>`;
+    if (typeof s.env_bias === 'number') {
+      const b = +s.env_bias;
+      const label = b > 0.05 ? '偏有利（顺风）' : b < -0.05 ? '偏不利（逆风）' : '中性';
+      const color = b > 0.05 ? 'var(--green)' : b < -0.05 ? 'var(--red, #c0392b)' : 'inherit';
+      html += `<div class="var-meta" style="margin-top:4px">初始环境判定：${label} · env_bias ${b>=0?'+':''}${b.toFixed(2)}（通道 C 三源综合，作为仿真的初始环境条件）</div>`;
+      html += `<div class="pct-bar" style="margin:6px 0"><div class="pct-fill" style="width:${Math.round(Math.abs(b)*100)}%;background:${color}"></div></div>`;
+      if (s.env_state_ratio && Object.keys(s.env_state_ratio).length) {
+        const r = s.env_state_ratio;
+        html += `<div class="var-meta" style="margin-top:4px">环境在仿真中演化（马尔可夫三态，有惯性有转折）——顺风 ${Math.round((r['顺风']||0)*100)}% · 平稳 ${Math.round((r['平稳']||0)*100)}% · 逆风 ${Math.round((r['逆风']||0)*100)}% 步数占比</div>`;
+      }
+    }
     if (s.time_distribution && Object.keys(s.time_distribution).length) {
       const total = Object.values(s.time_distribution).reduce((a,b)=>a+b, 0);
       html += `<div style="margin-top:8px"><b class="var-meta">达成时间分布：</b></div>`;
